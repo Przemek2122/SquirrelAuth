@@ -7,3 +7,41 @@ services:
       - 'POSTGRES_USER=myuser'
     ports:
       - '5432'
+  redis:
+    image: 'redis:8.6'
+    ports:
+      - '6379'
+  mailpit:
+    image: 'axllent/mailpit:v1.34.1'
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+  # Example frontend for manual testing (frontend-example/) at http://localhost:3000. Apache also passes /api on to the
+  # backend running on this machine (./gradlew bootRun), so the page and the API share one address.
+  # It also forbids other sites from showing the pages in a frame, and browsers from guessing file types.
+  frontend:
+    image: 'httpd:2.4'
+    ports:
+      - '3000:80'
+    volumes:
+      - './frontend-example:/usr/local/apache2/htdocs:ro'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    command:
+      - 'httpd-foreground'
+      - '-c'
+      - 'LoadModule proxy_module modules/mod_proxy.so'
+      - '-c'
+      - 'LoadModule proxy_http_module modules/mod_proxy_http.so'
+      - '-c'
+      - 'LoadModule headers_module modules/mod_headers.so'
+      - '-c'
+      - 'Header always set Content-Security-Policy "frame-ancestors ''none''"'
+      - '-c'
+      - 'Header always set X-Content-Type-Options nosniff'
+      - '-c'
+      - 'ProxyPreserveHost On'
+      - '-c'
+      - 'ProxyPass /api/ http://host.docker.internal:8080/api/'
+      - '-c'
+      - 'ProxyPassReverse /api/ http://host.docker.internal:8080/api/'
