@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'">
+<link rel="stylesheet" href="style.css">
+<title>Log in</title>
+</head>
+<body>
+<nav><a href="index.html">Sign up</a><a href="me.html">Log in</a></nav>
+<h1>Log in</h1>
+<p class="note">Checks the email and password with GET /api/auth/me (HTTP Basic, sent only with this request).</p>
+<form id="form" method="post">
+  <label>Email <input type="email" name="email" required maxlength="255" autocomplete="username"></label>
+  <label>Password <input type="password" name="password" required maxlength="256" autocomplete="current-password"></label>
+  <button type="submit">Log in</button>
+</form>
+<p id="result" role="status"></p>
+<script src="api.js"></script>
+<script src="me.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'">
+<link rel="stylesheet" href="style.css">
+<title>Sign up</title>
+</head>
+<body>
+<nav><a href="index.html">Sign up</a><a href="me.html">Log in</a></nav>
+<h1>Sign up</h1>
+<p class="note">Example frontend for manual testing. Emails arrive in Mailpit: <a href="http://localhost:8025">localhost:8025</a>.</p>
+<form id="form" method="post">
+  <label>Email <input type="email" name="email" required maxlength="255" autocomplete="email"></label>
+  <button type="submit">Send sign-up link</button>
+</form>
+<p id="result" role="status"></p>
+<script src="api.js"></script>
+<script src="index.js"></script>
+</body>
+</html>
