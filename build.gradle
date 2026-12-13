@@ -48,3 +48,11 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+// On GitHub Actions, links the published image to its repository (Paketo reads BP_OCI_SOURCE)
+tasks.named('bootBuildImage') {
+    def repository = System.getenv('GITHUB_REPOSITORY')
+    if (repository) {
+        environment.put('BP_OCI_SOURCE', "https://github.com/${repository}")
+    }
+}
