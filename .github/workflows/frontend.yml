@@ -9,11 +9,23 @@ on:
   pull_request:
     paths: ['frontend-example/**', '.github/workflows/frontend.yml']
 
+# Quiet time: a run waits 60 s first, and a newer push to the same branch or pull request cancels the older run, so
+# pushes in quick succession end in one run, for the newest commit
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
+  wait:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 60
+
   lint:
+    needs: wait
     runs-on: ubuntu-latest
     continue-on-error: true
     defaults:
