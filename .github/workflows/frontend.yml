@@ -1,0 +1,39 @@
+# ESLint, html-validate and Stylelint on the example frontend (versions locked in frontend-example/package-lock.json). Runs only when the example
+# or this file changes; if it ever becomes a required check, a skipped run stays pending, so mind that then.
+# Report only for now (continue-on-error): remove that once today's findings are handled. AI generated.
+name: Frontend example
+
+on:
+  push:
+    paths: ['frontend-example/**', '.github/workflows/frontend.yml']
+  pull_request:
+    paths: ['frontend-example/**', '.github/workflows/frontend.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: frontend-example
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: frontend-example/package-lock.json
+      - id: install
+        run: npm ci
+      # Each check runs even when the one before found something, so one run shows all findings;
+      # none runs when the install failed, so its error stays the only one
+      - run: npm run lint:js
+      - run: npm run lint:html
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: npm run lint:css
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}

@@ -18,7 +18,7 @@ async function call(path, options = {}) {
     return { status: response.status, body: { detail: "Could not reach the server." } };
   }
   const text = await response.text();
-  let body = null;
+  let body;
   try { body = text ? JSON.parse(text) : null; } catch { body = text; }
   return { status: response.status, body };
 }
