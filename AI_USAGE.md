@@ -31,7 +31,7 @@ The initial version of the project, including its setup, was made by AI:
 
 The setup from these commits (Gradle, Docker Compose, CI, Testcontainers, Flyway) stays on `main`. The domain code
 was removed and is being rewritten by hand; the AI-generated version is kept on the
-[`ai-reference`](https://github.com/Przemek2122/auth_server/tree/ai-reference) branch, for comparison only.
+[`ai-reference`](https://github.com/Przemek2122/SquirrelAuth/tree/ai-reference) branch, for comparison only.
 
 ## Rules
 

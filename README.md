@@ -1,4 +1,4 @@
-# Auth Server
+# SquirrelAuth
 
 > [!WARNING]
 > Learning project, under active rewrite. Not fully tested. Do not use in production.
@@ -13,7 +13,7 @@ API reference: [docs/API.md](docs/API.md) · Use of AI: [AI_USAGE.md](AI_USAGE.m
 
 The initial version and setup were made by AI (see [AI_USAGE.md](AI_USAGE.md#history)). The domain code is being
 rewritten by hand; the AI-generated version is kept on the
-[`ai-reference`](https://github.com/Przemek2122/auth_server/tree/ai-reference) branch for comparison only.
+[`ai-reference`](https://github.com/Przemek2122/SquirrelAuth/tree/ai-reference) branch for comparison only.
 
 | Stage | Scope | Status |
 |---|---|---|
@@ -85,7 +85,7 @@ Every push and pull request runs the tests on GitHub Actions. After green tests 
 as a container image to GitHub Packages:
 
 ```bash
-docker pull ghcr.io/przemek2122/auth_server:latest
+docker pull ghcr.io/przemek2122/squirrelauth:latest
 ```
 
 The image is public, like the repository, so `docker pull` needs no login.
