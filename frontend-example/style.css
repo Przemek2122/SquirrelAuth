@@ -34,7 +34,7 @@ a:hover { filter: brightness(1.2); }
 /* The menu sits in the middle of the window on every page; the scrollbar's space is always kept, so a long page doesn't move it */
 html { scrollbar-gutter: stable both-edges; }
 nav { display: flex; gap: .25rem; margin: 0 auto 2rem; padding: .25rem; background: var(--panel); border: 1px solid var(--border); border-radius: .5rem; width: fit-content; }
-nav a, nav a:visited, nav a:active { padding: .3rem .9rem; border-radius: .35rem; color: var(--muted); text-decoration: none; }
+nav a:any-link { padding: .3rem .9rem; border-radius: .35rem; color: var(--muted); text-decoration: none; }
 nav a:hover { color: var(--text); background: var(--panel-2); }
 nav a[aria-current="page"] { color: var(--bg); background: var(--accent); }
 
