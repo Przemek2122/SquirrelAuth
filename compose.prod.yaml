@@ -36,21 +36,52 @@ services:
       APP_CORS_ALLOWED_ORIGINS: '${CORS_ALLOWED_ORIGINS:-}'
       SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES: '${TRUSTED_PROXIES:?set TRUSTED_PROXIES in .env}'
 
-  # Data is kept in the postgres-data volume, so it survives restarts, image updates and "down" (not "down -v")
+  # Data is kept in the postgres-data volume, so it survives restarts, image updates and "down" (not "down -v").
+  # After a Postgres major update, postgres-upgrade moves the data to the new version first (see there).
   postgres:
     logging: *logging
-    image: 'postgres:18'
+    image: 'postgres:19'
     restart: unless-stopped
     environment:
       POSTGRES_DB: '${POSTGRES_DB:-auth}'
       POSTGRES_USER: '${POSTGRES_USER:-auth}'
       POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}'
     volumes: ['postgres-data:/var/lib/postgresql']
+    # Time for a clean shutdown before Docker kills it (default 10 s), from the next stop on;
+    # pg_upgrade refuses data from a killed server
+    stop_grace_period: 1m
+    depends_on:
+      postgres-upgrade:
+        condition: service_completed_successfully
     healthcheck:
       # Over TCP: on the first start the image's temporary setup server listens only on the socket
       test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
       retries: 10
+
+  # Runs once before postgres: if the volume has Postgres 18 data not yet upgraded, pg_upgrade copies it to Postgres 19
+  # (an image with both versions by a maintainer of the official postgres images; not an official image).
+  # "up -d" stops the old postgres first. The 18 data stays in the volume as a backup; once 19 runs well,
+  # ./delete_old_cluster.sh in the volume removes it.
+  # Does nothing on a new or already upgraded volume. For the next major version, change both images and the numbers.
+  postgres-upgrade:
+    logging: *logging
+    image: 'tianon/postgres-upgrade:18-to-19'
+    environment:
+      POSTGRES_INITDB_ARGS: '-U ${POSTGRES_USER:-auth}'
+      PGUSER: '${POSTGRES_USER:-auth}'
+    volumes: ['postgres-data:/var/lib/postgresql']
+    working_dir: /var/lib/postgresql
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        if [ -s 18/docker/PG_VERSION ] && [ ! -e 19/upgraded-from-18 ]; then
+          rm -rf 19/docker
+          docker-upgrade
+          cp 18/docker/pg_hba.conf 19/docker/pg_hba.conf
+          touch 19/upgraded-from-18
+        fi
 
   # Redis keeps rate-limit counters and unused sign-up links; saved to the redis-data volume so links survive restarts
   redis:
