@@ -1,8 +1,94 @@
-body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
-nav a { margin-right: 1rem; }
-label { display: block; margin: .75rem 0; }
-input { display: block; width: 100%; padding: .4rem; box-sizing: border-box; }
-button { margin-top: .5rem; padding: .4rem 1rem; }
-.result.ok { color: #18743a; }
-.result.error { color: #b3261e; }
-.note { color: #59616b; font-size: .9rem; }
+/* Dark theme for the example pages. The API page (body.wide) is wider and styles the rendered docs/API.md. AI generated. */
+:root {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --panel: #171a21;
+  --panel-2: #1e222b;
+  --border: #2c313c;
+  --field-border: #636b7a;
+  --text: #e3e6eb;
+  --muted: #9aa3b2;
+  --accent: #7aa2f7;
+  --ok: #73daa0;
+  --error: #f7768e;
+  --code: #e0af68;
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+}
+
+body {
+  font-family: system-ui, sans-serif;
+  max-width: 32rem;
+  margin: 3rem auto;
+  padding: 0 1rem;
+  line-height: 1.6;
+  background: var(--bg);
+  color: var(--text);
+}
+body.wide { max-width: 60rem; }
+
+/* Links keep one colour (also once visited or while clicked) and have no underline; hover brightens them */
+a, a:visited, a:active { color: var(--accent); text-decoration: none; }
+a:hover { filter: brightness(1.2); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+nav { display: flex; gap: .25rem; margin-bottom: 2rem; padding: .25rem; background: var(--panel); border: 1px solid var(--border); border-radius: .5rem; width: fit-content; }
+nav a, nav a:visited, nav a:active { padding: .3rem .9rem; border-radius: .35rem; color: var(--muted); text-decoration: none; }
+nav a:hover { color: var(--text); background: var(--panel-2); }
+nav a[aria-current="page"] { color: var(--bg); background: var(--accent); }
+
+h1, h2, h3 { line-height: 1.25; }
+
+label { display: block; margin: .75rem 0; color: var(--muted); }
+input {
+  display: block; width: 100%; margin-top: .25rem; padding: .5rem .6rem; box-sizing: border-box;
+  background: var(--panel); color: var(--text); border: 1px solid var(--field-border); border-radius: .35rem; font: inherit;
+}
+input:focus { border-color: var(--accent); outline: none; }
+button {
+  margin-top: .75rem; padding: .5rem 1.1rem; font: inherit; font-weight: 600; cursor: pointer;
+  color: var(--bg); background: var(--accent); border: 0; border-radius: .35rem;
+}
+button:hover { filter: brightness(1.1); }
+button:disabled { opacity: .6; cursor: default; }
+
+.result.ok { color: var(--ok); }
+.result.error { color: var(--error); }
+.note { color: var(--muted); font-size: .9rem; }
+
+code { font-family: var(--mono); font-size: .9em; color: var(--code); background: var(--panel-2); padding: .1em .35em; border-radius: .25rem; }
+
+/* Rendered docs/API.md */
+.doc h1 { font-size: 2rem; margin: 0 0 1rem; }
+.doc h2 { font-size: 1.4rem; margin: 2.5rem 0 1rem; padding-bottom: .4rem; border-bottom: 1px solid var(--border); }
+.doc h3 { font-size: 1.1rem; margin: 2rem 0 .75rem; }
+.doc h3.endpoint { display: flex; align-items: center; gap: .6rem; padding: .6rem .8rem; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: .4rem; }
+.doc h3.endpoint .path { background: none; padding: 0; color: var(--text); font-size: 1rem; }
+.doc p, .doc li { color: var(--text); }
+.doc ul, .doc ol { padding-left: 1.4rem; }
+.doc li { margin: .25rem 0; }
+.doc blockquote { margin: 1rem 0; padding: .6rem 1rem; color: var(--muted); background: var(--panel); border-left: 3px solid var(--code); border-radius: 0 .4rem .4rem 0; }
+.doc blockquote p { margin: 0; color: inherit; }
+.doc pre { margin: 1rem 0; padding: .9rem 1rem; overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: .4rem; line-height: 1.45; }
+.doc pre code { background: none; padding: 0; color: var(--text); font-size: .88rem; }
+
+.doc .table { overflow-x: auto; margin: 1rem 0; border: 1px solid var(--border); border-radius: .4rem; }
+.doc table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.doc th { text-align: left; font-weight: 600; color: var(--muted); background: var(--panel); }
+.doc th, .doc td { padding: .5rem .75rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.doc tbody tr:last-child td { border-bottom: 0; }
+.doc tbody tr:nth-child(even) { background: #13161c; }
+.doc tbody tr:hover { background: var(--panel-2); }
+.doc td code { white-space: nowrap; }
+
+.method, .status, .state { display: inline-block; font-family: var(--mono); font-size: .78rem; font-weight: 700; padding: .1rem .45rem; border-radius: .3rem; letter-spacing: .02em; }
+.method-get { color: #0f1115; background: #73daa0; }
+.method-post { color: #0f1115; background: #7aa2f7; }
+.method-put, .method-patch { color: #0f1115; background: #e0af68; }
+.method-delete { color: #0f1115; background: #f7768e; }
+.status-2xx { color: #73daa0; background: #73daa01f; }
+.status-3xx { color: #7dcfff; background: #7dcfff1f; }
+.status-4xx { color: #e0af68; background: #e0af681f; }
+.status-5xx { color: #f7768e; background: #f7768e1f; }
+.state { font-family: inherit; font-weight: 600; }
+.state-planned { color: var(--muted); border: 1px dashed var(--border); }
+.state-done, .state-implemented { color: #73daa0; background: #73daa01f; }

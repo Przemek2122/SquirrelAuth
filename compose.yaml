@@ -21,16 +21,44 @@ services:
   # It also forbids other sites from showing the pages in a frame, and browsers from guessing file types.
   # The backend sees every request through Apache as coming from one address, so all browsers here share one
   # rate-limit counter. That is fine for one tester.
+  # Only docs/API.md is served (at /docs/API.md), so the API page shows that file itself. AI generated.
   frontend:
     image: 'httpd:2.4'
     ports:
-      - '3000:80'
+      # Only this computer can open the pages, not other devices on the network
+      - '127.0.0.1:3000:80'
     volumes:
       - './frontend-example:/usr/local/apache2/htdocs:ro'
+      - './docs/API.md:/usr/local/apache2/docs/API.md:ro'
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     command:
       - 'httpd-foreground'
+      # No folder listings, and the lint setup (node_modules, package files, configs) is not served
+      - '-c'
+      - '<Directory "/usr/local/apache2/htdocs">'
+      - '-c'
+      - 'Options None'
+      - '-c'
+      - '</Directory>'
+      - '-c'
+      - '<LocationMatch "(?i)^/(node_modules/|package(-lock)?\.json$|eslint\.config\.js$|\.)">'
+      - '-c'
+      - 'Require all denied'
+      - '-c'
+      - '</LocationMatch>'
+      - '-c'
+      - 'Alias /docs/API.md /usr/local/apache2/docs/API.md'
+      - '-c'
+      - '<Directory "/usr/local/apache2/docs">'
+      - '-c'
+      - 'Require all granted'
+      - '-c'
+      - 'Options None'
+      - '-c'
+      - '</Directory>'
+      - '-c'
+      - 'AddType "text/markdown; charset=utf-8" .md'
       - '-c'
       - 'LoadModule proxy_module modules/mod_proxy.so'
       - '-c'

@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'">
+<meta name="color-scheme" content="dark">
 <link rel="stylesheet" href="style.css">
 <title>Log in</title>
 </head>
 <body>
-<nav><a href="index.html">Sign up</a><a href="me.html">Log in</a></nav>
+<nav><a href="index.html">Sign up</a><a href="me.html" aria-current="page">Log in</a><a href="api.html">API</a></nav>
 <h1>Log in</h1>
 <p class="note">Checks the email and password with GET /api/auth/me (HTTP Basic, sent only with this request).</p>
 <form id="form" method="post">
