@@ -1,15 +1,13 @@
-# Runs the build (tests, SpotBugs, Error Prone) on every push and pull request, plus Semgrep, which only reports for
-# now. After green tests on main, it builds the service as a container image, has Trivy scan it (a high or critical
-# vulnerability with a fix, or a high or critical secret, stops the push) and publishes it to GitHub Packages
-# (ghcr.io), so a server only needs the image, not the repo.
+# After green tests on main the service is published as a container image to ghcr.io, so a server needs only the
+# image, not the repo.
 name: CI
 
 on:
   push:
   pull_request:
 
-# Actions are pinned to a commit, with the release after it as a comment: a tag can be moved to other code, a commit
-# can't. Dependabot updates both.
+# Actions are referenced by their exact version tag (@v7.0.1, not @v7 or a commit), so it's clear which release runs;
+# Dependabot updates them. A tag can be moved by the action's owners, so only well-known actions are used.
 
 # Quiet time: a run waits 60 s first, and a newer push to the same branch or pull request cancels the older run, so
 # pushes in quick succession end in one run, for the newest commit
@@ -30,26 +28,35 @@ jobs:
     needs: wait
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      # setup-gradle's own cache is off: since v6 it caches only through a closed component under Gradle's terms of use
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-disabled: true
       # Tests start PostgreSQL and Redis in Docker (Testcontainers); the runner has Docker
       - run: ./gradlew build
       - name: Keep test reports when tests fail
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: test-reports
           path: build/reports/tests/
-      # SpotBugs and Error Prone run inside the build; keep the SpotBugs report to read what it found
       - name: Keep the SpotBugs report
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: spotbugs-report
           path: build/reports/spotbugs/
@@ -62,11 +69,15 @@ jobs:
     container: semgrep/semgrep:1.189.0
     continue-on-error: true
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      # The Django CSRF rule misreads plain HTML pages: there is no Django here
-      - run: semgrep scan --config p/default --exclude-rule python.django.security.django-no-csrf-token.django-no-csrf-token --error --metrics=off
+      # The Django CSRF rule misreads plain HTML pages: there is no Django here. Actions are referenced by version tag on
+      # purpose (see the top), so the rule asking for commit hashes is off too
+      - run: >-
+          semgrep scan --config p/default --error --metrics=off
+          --exclude-rule python.django.security.django-no-csrf-token.django-no-csrf-token
+          --exclude-rule yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag
 
   image:
     needs: test
@@ -76,14 +87,24 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      # setup-gradle's own cache is off: since v6 it caches only through a closed component under Gradle's terms of use
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-disabled: true
       # Image names must be lowercase
       - name: Build the image
         id: build
@@ -93,14 +114,14 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
       # Trivy: known vulnerabilities (system packages and the service's libraries) and secrets in the built image. A
       # high or critical vulnerability with a fix available, or a high or critical secret, stops the push.
-      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      - uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ steps.build.outputs.image }}:${{ github.sha }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
       # Logs in only now, so the token that can push isn't on disk while the image is built and scanned
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

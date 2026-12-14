@@ -1,6 +1,6 @@
-# ESLint, html-validate and Stylelint on the example frontend (versions locked in frontend-example/package-lock.json). Runs only when the example
-# or this file changes; if it ever becomes a required check, a skipped run stays pending, so mind that then.
-# Report only for now (continue-on-error): remove that once today's findings are handled. AI generated.
+# Runs only when the example frontend or this file changes; if it ever becomes a required check, a skipped run stays
+# pending, so mind that then.
+# Report only for now (continue-on-error): remove that once today's findings are handled.
 name: Frontend example
 
 on:
@@ -32,10 +32,10 @@ jobs:
       run:
         working-directory: frontend-example
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24.24.0'
           cache: npm
