@@ -2,6 +2,9 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '4.2.0'
     id 'io.spring.dependency-management' version '1.1.7'
+    // Static analysis on every build: SpotBugs (with Find Security Bugs) on the compiled code, Error Prone while compiling
+    id 'com.github.spotbugs' version '6.5.15'
+    id 'net.ltgt.errorprone' version '5.2.0'
 }
 
 group = 'net.sqrll'
@@ -43,6 +46,31 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     testImplementation 'org.testcontainers:testcontainers-postgresql'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    spotbugsPlugins 'com.h3xstream.findsecbugs:findsecbugs-plugin:1.14.0'
+    errorprone 'com.google.errorprone:error_prone_core:2.53.0'
+}
+
+// valueOf: the plugin's enum constants have bodies, so Groovy reads Effort.MAX as a class and the build fails
+spotbugs {
+    toolVersion = '4.10.5'
+    effort = com.github.spotbugs.snom.Effort.valueOf("MAX")
+    reportLevel = com.github.spotbugs.snom.Confidence.valueOf("MEDIUM")
+    excludeFilter = file('config/spotbugs/exclude.xml')
+    // Reports only for now: the findings it has today are listed for review; set to false once they are handled,
+    // so new findings fail the build
+    ignoreFailures = true
+}
+
+tasks.withType(com.github.spotbugs.snom.SpotBugsTask).configureEach {
+    reports {
+        html { required = true }
+        xml { required = true }
+    }
+}
+
+// Test code isn't shipped; SpotBugs checks only the service itself
+tasks.named('spotbugsTest') {
+    enabled = false
 }
 
 tasks.named('test') {

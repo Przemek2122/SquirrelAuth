@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Findings SpotBugs reports but which don't apply here; every entry says why -->
+<FindBugsFilter>
+    <!-- Spring injects shared beans (repositories, settings, templates) through constructors; keeping them is the point,
+         not a leaked internal copy. Getters that hand out a mutable field (EI_EXPOSE_REP) are still reported. -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+</FindBugsFilter>

@@ -1,0 +1,38 @@
+# Dependabot: weekly pull requests for outdated or vulnerable dependencies. Small updates of one kind come as one
+# pull request instead of one per library. A new release is offered only after it has been out for a few days, so a
+# hijacked release is usually found and pulled before it gets here.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      gradle-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      actions-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /frontend-example
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      linters:
+        update-types: [minor, patch]
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5

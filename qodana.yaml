@@ -1,0 +1,12 @@
+# Qodana static analysis (free Community linter for Java, no licence token needed).
+# Run locally: docker run --rm -v "<project>:/data/project" -v "<empty folder>:/data/results" jetbrains/qodana-jvm-community:2026.3
+version: "1.0"
+linter: jetbrains/qodana-jvm-community:2026.3
+projectJDK: "25"
+profile:
+  name: qodana.recommended
+exclude:
+  - name: All
+    paths:
+      - build
+      - frontend-example
