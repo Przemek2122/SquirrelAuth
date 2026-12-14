@@ -39,7 +39,7 @@ services:
   # Data is kept in the postgres-data volume, so it survives restarts, image updates and "down" (not "down -v")
   postgres:
     logging: *logging
-    image: 'postgres:18'
+    image: 'postgres:19'
     restart: unless-stopped
     environment:
       POSTGRES_DB: '${POSTGRES_DB:-auth}'
