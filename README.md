@@ -1,9 +1,46 @@
 # Auth Server
 
 > [!WARNING]
-> Learning project, not fully tested. Do not use in production.
+> Learning project, under active rewrite. Not fully tested. Do not use in production.
 
-A small authentication service: sign-up by email link, login, rate limiting.
+A small authentication service for my own projects (first user: SQRLL). Planned scope: sign-up, login with
+opaque tokens kept in Redis, logout and revocation, password reset, Google and Microsoft login (OIDC), and an
+introspection endpoint for other services.
+
+API reference: [docs/API.md](docs/API.md) · Use of AI: [AI_USAGE.md](AI_USAGE.md)
+
+## Status
+
+The initial version and setup were made by AI (see [AI_USAGE.md](AI_USAGE.md#history)). The domain code is being
+rewritten by hand; the AI-generated version is kept on the
+[`ai-reference`](https://github.com/Przemek2122/auth_server/tree/ai-reference) branch for comparison only.
+
+| Stage | Scope | Status |
+|---|---|---|
+| 0 | Clean-up: keep infrastructure, remove generated domain code | In progress |
+| 1 | `User` entity, sign-up, login with opaque token, `/me` | Planned |
+| 2 | Integration tests for every path | Planned |
+| 3 | Logout, revocation, password reset | Planned |
+| 4 | Email-link sign-up, rate limits | Planned |
+| 5 | Google and Microsoft login (OIDC) | Planned |
+| 6 | Introspection for other services, SQRLL integration | Planned |
+| 7 | PASETO `v4.public` (optional) | Planned |
+
+## Architecture
+
+> Diagram: AI generated, checked against the planned design.
+
+```mermaid
+flowchart LR
+    Browser -->|HTTPS, session cookie| ServiceBackend[Service backend, e.g. SQRLL]
+    Browser -->|sign-up, login| Proxy[Reverse proxy, HTTPS]
+    ServiceBackend -->|introspect token| Proxy
+    Proxy -->|/api| Auth[Auth server, Spring Boot]
+    Auth -->|users| Postgres[(PostgreSQL)]
+    Auth -->|tokens, rate limits| Redis[(Redis)]
+    Auth -->|sign-up and reset mails| SMTP[SMTP]
+    Auth -->|OIDC| Providers[Google, Microsoft]
+```
 
 ## Stack
 
@@ -12,6 +49,23 @@ A small authentication service: sign-up by email link, login, rate limiting.
 - Redis
 - Mailpit (local mail catcher)
 - Gradle
+
+## Use of AI
+
+Service code is handwritten; AI is used for tooling, the example frontend, diagrams and docs.
+Details and rules: [AI_USAGE.md](AI_USAGE.md)
+
+## Static analysis
+
+| Tool | Checks | Runs |
+|---|---|---|
+| SpotBugs + FindSecBugs | Bugs and security problems in Java | Every Gradle build |
+| Qodana | IntelliJ's Java inspections | Locally (`qodana.yaml`) |
+| CodeQL | Security data-flow analysis of Java and JS | GitHub: `main`, pull requests, weekly |
+| Trivy | Dockerfile settings; known vulnerabilities and secrets in images (blocks the push on high or critical) | CI |
+| Dependabot | Outdated or vulnerable dependencies | GitHub, weekly |
+| GitHub secret scanning | Secrets in the repo, with push protection | GitHub |
+| ESLint | Bugs in the example frontend's JavaScript | CI, when `web/` changes |
 
 ## Run
 
@@ -47,6 +101,6 @@ docker compose -f compose.prod.yaml logs -f auth
 ```
 
 - The API listens on `127.0.0.1:8080`; put a proxy with HTTPS in front of it (it serves everything under `/api`).
-- PostgreSQL and Redis data live in the Docker volumes `auth-postgres-data` and `auth-redis-data`, so they survive restarts
-  and updates. `docker compose down -v` deletes them.
+- PostgreSQL and Redis data live in the Docker volumes `auth-postgres-data` and `auth-redis-data`, so they survive
+  restarts and updates. `docker compose down -v` deletes them.
 - Keep `.env` only on the server; it holds the database password and the SMTP key.
