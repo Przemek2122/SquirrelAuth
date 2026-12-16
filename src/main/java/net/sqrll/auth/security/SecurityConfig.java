@@ -1,8 +1,5 @@
 package net.sqrll.auth.security;
 
-import net.sqrll.auth.ratelimit.LoginRateLimitFilter;
-import net.sqrll.auth.ratelimit.RateLimiter;
-import net.sqrll.auth.ratelimit.RateLimits;
 import net.sqrll.auth.user.PasswordPolicy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -18,7 +15,6 @@ import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -31,17 +27,16 @@ import java.util.Map;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, RateLimiter rateLimiter, RateLimits limits) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         return http
                 .authorizeHttpRequests(auth -> auth
                         // Paths below are inside server.servlet.context-path (/api)
-                        .requestMatchers("/auth/register", "/auth/set-password", "/actuator/health", "/error").permitAll()
+                        .requestMatchers("/actuator/health", "/error").permitAll()
                         .anyRequest().authenticated())
                 // TODO: decide on sessions vs tokens; CSRF off only because this is a pure JSON API for now
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .httpBasic(Customizer.withDefaults())
-                .addFilterBefore(new LoginRateLimitFilter(rateLimiter, limits.loginPerIp()), BasicAuthenticationFilter.class)
                 .build();
     }
 
