@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Each test uses its own email, because the tests share one database
@@ -67,13 +68,19 @@ class RegistrationTest {
         finish("mistyped@example.com", code, PASSWORD, PASSWORD).andExpect(status().isCreated());
     }
 
-    // The same answer as for a new email with a wrong code, so it doesn't reveal that the account exists
+    // The same status and body as for an email without an account, so it doesn't reveal that the account exists
     @Test
     void wrongCodeForExistingAccountIsRejectedToo() throws Exception {
         String code = startAndReadCode("existing@example.com");
         finish("existing@example.com", code, PASSWORD, PASSWORD).andExpect(status().isCreated());
 
-        finish("existing@example.com", differentFrom(code), PASSWORD, PASSWORD).andExpect(status().isBadRequest());
+        String wrongCode = differentFrom(code);
+        String answerForNewEmail = finish("no-account@example.com", wrongCode, PASSWORD, PASSWORD)
+                .andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+        finish("existing@example.com", wrongCode, PASSWORD, PASSWORD)
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(answerForNewEmail));
     }
 
     private String startAndReadCode(String email) throws Exception {
