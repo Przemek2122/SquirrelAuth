@@ -31,7 +31,7 @@ public class SecurityConfig {
         return http
                 .authorizeHttpRequests(auth -> auth
                         // Paths below are inside server.servlet.context-path (/api)
-                        .requestMatchers("/actuator/health", "/error").permitAll()
+                        .requestMatchers("/auth/email/**", "/actuator/health", "/error").permitAll()
                         .anyRequest().authenticated())
                 // TODO: decide on sessions vs tokens; CSRF off only because this is a pure JSON API for now
                 .csrf(csrf -> csrf.disable())
