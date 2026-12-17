@@ -26,8 +26,9 @@ public class AuthController {
 
     /** Verify mail code than register user with mail + password */
     @PostMapping("/email/register_finish")
+    @ResponseStatus(HttpStatus.CREATED)
     public void verifyEmailSignIn(@Valid @RequestBody RegisterFinishRequest request) {
-        signInService.verify_register(request.email(), request.code());
+        signInService.verify_register(request.email(), request.code(), request.password(), request.password_repeat());
     }
 
     @PostMapping("/email/login_start")
