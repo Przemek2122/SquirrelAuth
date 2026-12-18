@@ -1,3 +1,5 @@
+document.getElementById("mailpit").href = MAILPIT;
+
 document.getElementById("form").addEventListener("submit", event => {
   event.preventDefault();
   once(event.target, async () => {

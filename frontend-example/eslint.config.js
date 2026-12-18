@@ -4,7 +4,7 @@ import js from "@eslint/js";
 import globals from "globals";
 
 // Each page loads api.js first as a plain script; its functions are shared with the page's own script
-const shared = ["call", "once", "show", "problem"];
+const shared = ["call", "once", "show", "problem", "MAILPIT"];
 
 export default [
   { ignores: ["node_modules/", "eslint.config.js"] },

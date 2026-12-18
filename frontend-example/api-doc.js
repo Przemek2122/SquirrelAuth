@@ -5,6 +5,23 @@
 
 const doc = document.getElementById("doc");
 
+// "POST", "/api/auth/login" -> "post-api-auth-login", the id of that endpoint's heading
+function endpointId(method, path) {
+  return `${method} ${path}`.toLowerCase().replace(/[^a-z0-9_]+/g, "-").replace(/^-|-$/g, "");
+}
+
+// Links the path in a table row to that endpoint's heading, if there is one
+function linkEndpointRow(row, texts, rendered) {
+  const path = /^`([^`]+)`$/.exec(texts[1] ?? "");
+  if (!path || !/^(GET|POST|PUT|PATCH|DELETE)$/.test(texts[0])) return;
+  const id = endpointId(texts[0], path[1]);
+  if (!rendered.getElementById(id)) return;
+  const a = document.createElement("a");
+  a.href = `#${id}`;
+  a.append(...row.cells[1].childNodes);
+  row.cells[1].append(a);
+}
+
 // "POST /api/auth/login" -> a method badge and the path in code font. After a comma another "METHOD path" gets its own
 // badge; any other text after the path stays plain.
 function addEndpointTitle(element, text) {
@@ -17,6 +34,8 @@ function addEndpointTitle(element, text) {
   path.className = "path";
   path.textContent = match[2];
   element.append(badge, path);
+  // The heading is the target of its first endpoint; each later one is reached at its own badge
+  (element.id ? badge : element).id = endpointId(match[1], match[2]);
   const rest = match[3].replace(/^[\s,]+/, "");
   if (rest && !addEndpointTitle(element, rest)) {
     const span = document.createElement("span");
@@ -102,6 +121,7 @@ function addCell(row, tag, text) {
 function render(markdown) {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const out = document.createDocumentFragment();
+  const rows = [];
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -137,7 +157,9 @@ function render(markdown) {
       const body = table.createTBody();
       for (i += 2; i < lines.length && lines[i].startsWith("|"); i++) {
         const row = body.insertRow();
-        for (const text of cells(lines[i])) addCell(row, "td", text);
+        const texts = cells(lines[i]);
+        for (const text of texts) addCell(row, "td", text);
+        rows.push([row, texts]);
       }
       const wrap = document.createElement("div");
       wrap.className = "table";
@@ -179,6 +201,8 @@ function render(markdown) {
     addInline(p, text.join(" "));
     out.append(p);
   }
+  // Last, because a row can come before its endpoint's heading
+  for (const [row, texts] of rows) linkEndpointRow(row, texts, out);
   return out;
 }
 
@@ -187,7 +211,11 @@ fetch("/docs/API.md", { signal: AbortSignal.timeout(10000) })
     if (!response.ok) throw new Error(`${response.status}`);
     return response.text();
   })
-  .then(markdown => doc.replaceChildren(render(markdown)))
+  .then(markdown => {
+    doc.replaceChildren(render(markdown));
+    // The page was opened with "#endpoint" before the text was there
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  })
   .catch(error => {
     // Not busy any more before the alert, so screen readers announce it
     doc.removeAttribute("aria-busy");

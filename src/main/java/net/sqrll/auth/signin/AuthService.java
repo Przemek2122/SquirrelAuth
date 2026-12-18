@@ -30,6 +30,8 @@ public class AuthService {
     public void register(String email) {
         String normalizedMail = AppUser.normalizeEmail(email);
         boolean mailExists = users.existsByEmail(normalizedMail);
+        // Made for every email, so timing and Redis errors do not show the account exists
+        String code = codeStore.generateSignInCode(normalizedMail);
 
         if (mailExists) {
             SimpleMailMessage message = new SimpleMailMessage();
@@ -39,42 +41,35 @@ public class AuthService {
             message.setText("Account already exists for this email. If you forgot your password, please use the password reset feature.");
             mailSender.send(message);
         } else {
-            String code = codeStore.generateSignInCode(normalizedMail);
-
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(from);
             message.setTo(normalizedMail);
             message.setSubject("Create account");
-            message.setText("""
-                Your code: %s
-        
+            message.setText("Your code: " + code + "\n\n" + """
                 Enter it to complete your registration.
                 The code is valid for 10 minutes.
         
                 If this wasn't you, ignore this email.
-                """.formatted(code));
+                """);
             mailSender.send(message);
         }
     }
 
     public void verify_register(String email, String code, String password, String password_repeat) {
         String normalizedMail = AppUser.normalizeEmail(email);
-        boolean mailExists = users.existsByEmail(normalizedMail);
 
-        if (!mailExists) {
-            boolean passwordsMatch = password.equals(password_repeat);
-            if (passwordsMatch) {
-                boolean codeValid = codeStore.verifySignInCode(normalizedMail, code);
-                if (codeValid) {
-                    // Create the user account
-                    users.save(new AppUser(normalizedMail, encoder.encode(password)));
-                } else {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
-                }
-            } else {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Passwords do not match.");
-            }
+        if (!password.equals(password_repeat)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Passwords do not match.");
         }
+
+        boolean mailExists = users.existsByEmail(normalizedMail);
+        // Checked for every email, so timing and Redis errors do not show the account exists
+        boolean codeValid = codeStore.verifySignInCode(normalizedMail, code) && !mailExists;
+        if (!codeValid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
+        }
+
+        users.save(new AppUser(normalizedMail, encoder.encode(password)));
     }
 
     public void login(String email) {
@@ -88,21 +83,18 @@ public class AuthService {
             message.setFrom(from);
             message.setTo(normalizedMail);
             message.setSubject("Login");
-            message.setText("""
-                Your code: %s
-        
+            message.setText("Your code: " + code + "\n\n" + """
                 Enter it to complete your login.
                 The code is valid for 10 minutes.
         
                 If this wasn't you, ignore this email.
-                """.formatted(code));
+                """);
             mailSender.send(message);
         }
     }
 
     public void verify_login(String email, String code) {
-        String normalizedMail = AppUser.normalizeEmail(email);
-        boolean mailExists = users.existsByEmail(normalizedMail);
+        // TODO: check the code and sign the user in; nothing is checked yet
     }
 
 }

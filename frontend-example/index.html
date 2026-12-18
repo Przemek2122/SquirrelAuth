@@ -11,10 +11,8 @@
 <body>
 <nav><a href="index.html" aria-current="page">Start</a><a href="api.html">API</a></nav>
 <h1>Start</h1>
-<!-- Mailpit runs only on this computer, where it has no https -->
-<!-- nosemgrep: html.security.plaintext-http-link.plaintext-http-link -->
 <p class="note">Example frontend for manual testing. Enter your email; the link in the email logs you in. Emails arrive
-in Mailpit: <a href="http://localhost:8025">localhost:8025</a>.</p>
+in <a id="mailpit">Mailpit</a>.</p>
 <form id="form" method="post">
   <label>Email <input type="email" name="email" required maxlength="255" autocomplete="email"></label>
   <button type="submit">Send link</button>

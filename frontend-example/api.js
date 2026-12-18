@@ -3,6 +3,9 @@
 // API in connect-src of each page's Content-Security-Policy.
 const API = "/api/auth";
 
+// Where the emails of a local run can be read (the Mailpit of compose.yaml; it has no https there)
+const MAILPIT = "http://localhost:8025";
+
 // X-Requested-With: a failed login then answers 401 without asking the browser to show its own login window.
 async function call(path, options = {}) {
   const headers = { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest", ...options.headers };

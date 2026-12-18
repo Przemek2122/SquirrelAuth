@@ -20,7 +20,7 @@ public class AuthController {
     /** Start registering - mail only */
     @PostMapping("/email/register_start")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public void FinishEmailRegister(@Valid @RequestBody RegisterStartRequest request) {
+    public void finishEmailRegister(@Valid @RequestBody RegisterStartRequest request) {
         signInService.register(request.email());
     }
 
@@ -32,7 +32,8 @@ public class AuthController {
     }
 
     @PostMapping("/email/login_start")
-    public void FinishEmailLogin(@Valid @RequestBody LoginStartRequest request) {
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void finishEmailLogin(@Valid @RequestBody LoginStartRequest request) {
         signInService.login(request.email());
     }
 
@@ -45,7 +46,5 @@ public class AuthController {
     public record RegisterFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 6) String code, @NotBlank @Size(min = 6, max = 255) String password, @NotBlank @Size(min = 6, max = 255) String password_repeat) { }
     public record LoginStartRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 255) String password) { }
     public record LoginFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 6) String code) { }
-
-    public record VerifyRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 6) String code) { }
 
 }

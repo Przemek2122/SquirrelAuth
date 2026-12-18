@@ -81,6 +81,8 @@ code { font-family: var(--mono); font-size: .9em; color: var(--code); background
 .doc tbody tr:nth-child(even) { background: #13161c; }
 .doc tbody tr:hover { background: var(--panel-2); }
 .doc td code { white-space: nowrap; }
+.doc td a code { color: var(--accent); }
+.doc td a:is(:hover, :focus-visible) code { text-decoration: underline; }
 
 .method, .status, .state { display: inline-block; font-family: var(--mono); font-size: .78rem; font-weight: 700; padding: .1rem .45rem; border-radius: .3rem; letter-spacing: .02em; }
 .method-get { color: #0f1115; background: #73daa0; }
