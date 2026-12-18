@@ -1,5 +1,6 @@
 package net.sqrll.auth.signin;
 
+import net.sqrll.auth.signin.AuthCodeStore.Purpose;
 import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,7 +32,7 @@ public class AuthService {
         String normalizedMail = AppUser.normalizeEmail(email);
         boolean mailExists = users.existsByEmail(normalizedMail);
         // Made for every email, so timing and Redis errors do not show the account exists
-        String code = codeStore.generateSignInCode(normalizedMail);
+        String code = codeStore.generateSignInCode(Purpose.REGISTER, normalizedMail);
 
         if (mailExists) {
             SimpleMailMessage message = new SimpleMailMessage();
@@ -64,7 +65,7 @@ public class AuthService {
 
         boolean mailExists = users.existsByEmail(normalizedMail);
         // Checked for every email, so timing and Redis errors do not show the account exists
-        boolean codeValid = codeStore.verifySignInCode(normalizedMail, code) && !mailExists;
+        boolean codeValid = codeStore.verifySignInCode(Purpose.REGISTER, normalizedMail, code) && !mailExists;
         if (!codeValid) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
         }
@@ -75,10 +76,10 @@ public class AuthService {
     public void login(String email) {
         String normalizedMail = AppUser.normalizeEmail(email);
         boolean mailExists = users.existsByEmail(normalizedMail);
+        // Made for every email, so timing and Redis errors do not show the account exists
+        String code = codeStore.generateSignInCode(Purpose.LOGIN, normalizedMail);
 
         if (mailExists) {
-            String code = codeStore.generateSignInCode(normalizedMail);
-
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(from);
             message.setTo(normalizedMail);

@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import static net.sqrll.auth.signin.AuthCodeStore.Purpose.REGISTER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.verify;
@@ -96,11 +97,11 @@ class RegistrationTest {
                 .andExpect(content().string(answerForNewEmail));
     }
 
-    // Login codes are stored like registration codes, so an existing account can have a valid one
+    // register_start stores a code for an existing account too, so such an account can have a valid one
     @Test
     void correctCodeForExistingAccountIsRejectedToo() throws Exception {
         users.save(new AppUser("code-existing@example.com", encoder.encode(PASSWORD)));
-        String code = codes.generateSignInCode("code-existing@example.com");
+        String code = codes.generateSignInCode(REGISTER, "code-existing@example.com");
 
         String answerForNewEmail = finish("code-new@example.com", code, PASSWORD, PASSWORD)
                 .andExpect(status().isBadRequest())
@@ -110,7 +111,7 @@ class RegistrationTest {
                 .andExpect(content().string(answerForNewEmail));
 
         // Used up, so the request did check this code
-        assertThat(codes.verifySignInCode("code-existing@example.com", code)).isFalse();
+        assertThat(codes.verifySignInCode(REGISTER, "code-existing@example.com", code)).isFalse();
     }
 
     @Test
@@ -173,7 +174,7 @@ class RegistrationTest {
         var mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mailSender).send(mail.capture());
         assertThat(mail.getValue().getTo()).containsExactly("no-code-mail@example.com");
-        assertThat(mail.getValue().getText()).doesNotContainPattern("\\d{6}");
+        assertThat(mail.getValue().getText()).doesNotContain("Your code:");
     }
 
     @Test
@@ -237,9 +238,9 @@ class RegistrationTest {
     private String readMailedCode() {
         var mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mailSender).send(mail.capture());
-        var code = Pattern.compile("\\b\\d{6}\\b").matcher(mail.getValue().getText());
-        assertThat(code.find()).as("the mail contains a 6-digit code").isTrue();
-        return code.group();
+        var code = Pattern.compile("Your code: ([A-Z0-9]{6})\\b").matcher(mail.getValue().getText());
+        assertThat(code.find()).as("the mail contains a 6-character code").isTrue();
+        return code.group(1);
     }
 
     private ResultActions finish(String email, String code, String password, String repeated) throws Exception {

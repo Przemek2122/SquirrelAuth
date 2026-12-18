@@ -32,13 +32,13 @@ Request:
 |---|---|---|---|
 | `email` | string | Yes | Valid email address, not blank, at most 255 characters |
 
-Sends an email to the address. Without an account: a 6-digit code (`000000`–`999999`, leading zeros kept). With an
+Sends an email to the address. Without an account: a 6-character code of capital letters `A`–`Z` and digits `0`–`9`. With an
 account: a note that the account already exists. The answer is the same in both cases.
 
 Limits:
 
 - The code is valid for 10 minutes and works once.
-- A new request replaces the previous code for that email.
+- A new request replaces the previous registration code for that email.
 - Requests per client: No limit.
 
 | Status | Meaning |
@@ -53,7 +53,7 @@ Request:
 ```json
 {
   "email": "user@example.com",
-  "code": "042917",
+  "code": "K4Z9QA",
   "password": "correct-horse-battery",
   "password_repeat": "correct-horse-battery"
 }
@@ -62,7 +62,7 @@ Request:
 | Field | Type | Required | Constraints |
 |---|---|---|---|
 | `email` | string | Yes | Valid email address, not blank, at most 255 characters |
-| `code` | string | Yes | Exactly 6 characters, not blank; the format check does not require digits |
+| `code` | string | Yes | Exactly 6 characters, not blank; the format check does not look at which characters; small letters count as capital ones |
 | `password` | string | Yes | 6 to 255 characters, not blank; any characters |
 | `password_repeat` | string | Yes | 6 to 255 characters, not blank; must equal `password` |
 
@@ -94,13 +94,13 @@ Request:
 | `email` | string | Yes | Valid email address, not blank, at most 255 characters |
 | `password` | string | Yes | 6 to 255 characters, not blank; the format is checked but the password is not compared with the account yet |
 
-With an account: sends a 6-digit code (`000000`–`999999`, leading zeros kept) to the address. Without an account:
+With an account: sends a 6-character code of capital letters `A`–`Z` and digits `0`–`9` to the address. Without an account:
 sends nothing. The answer is the same in both cases.
 
 Limits:
 
 - The code is valid for 10 minutes.
-- A new request replaces the previous code for that email, including a registration code.
+- A new request replaces the previous login code for that email.
 - Requests per client: No limit.
 
 | Status | Meaning |
@@ -113,13 +113,13 @@ Limits:
 Request:
 
 ```json
-{ "email": "user@example.com", "code": "042917" }
+{ "email": "user@example.com", "code": "K4Z9QA" }
 ```
 
 | Field | Type | Required | Constraints |
 |---|---|---|---|
 | `email` | string | Yes | Valid email address, not blank, at most 255 characters |
-| `code` | string | Yes | Exactly 6 characters, not blank; the format check does not require digits |
+| `code` | string | Yes | Exactly 6 characters, not blank; the format check does not look at which characters; small letters count as capital ones |
 
 Not done yet: the code is not checked and nobody is signed in.
 
