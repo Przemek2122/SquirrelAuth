@@ -6,19 +6,29 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'">
 <meta name="color-scheme" content="dark">
 <link rel="stylesheet" href="style.css">
-<title>Start</title>
+<title>Log in</title>
 </head>
 <body>
-<nav><a href="index.html" aria-current="page">Start</a><a href="api.html">API</a></nav>
-<h1>Start</h1>
-<p class="note">Example frontend for manual testing. Enter your email; the link in the email logs you in. Emails arrive
-in <a id="mailpit">Mailpit</a>.</p>
-<form id="form" method="post">
+<nav><a href="register.html">Register</a><a href="index.html" aria-current="page">Log in</a><a href="api.html">API</a></nav>
+<h1>Log in</h1>
+<p class="note">Example frontend for manual testing.</p>
+<form id="start" method="post" data-path="/email/login_start" data-ok="202">
+  <p class="note">Not done in the backend yet: the password is not compared with the account, so any password gets the code sent.</p>
   <label>Email <input type="email" name="email" required maxlength="255" autocomplete="email"></label>
-  <button type="submit">Send link</button>
+  <label>Password <input type="password" name="password" required minlength="6" maxlength="255" autocomplete="current-password"></label>
+  <button type="submit">Continue</button>
+  <p role="status"></p>
 </form>
-<p id="result" role="status"></p>
+<form id="finish" method="post" data-path="/email/login_finish" data-ok="200" data-done="The server took the request. Nobody is signed in: this step is not done in the backend yet." hidden>
+  <p>If <strong id="sent-to"></strong> has an account, a code is on its way. Read it in <a id="mailpit">Mailpit</a> and enter it.</p>
+  <p class="note">Not done in the backend yet: any code is accepted and nobody is signed in.</p>
+  <input type="hidden" name="email">
+  <label>Code from the email <input type="text" name="code" required minlength="6" maxlength="6" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"></label>
+  <button type="submit">Log in</button>
+  <button type="button" id="back" class="plain">Use another email</button>
+  <p role="status"></p>
+</form>
 <script src="api.js"></script>
-<script src="index.js"></script>
+<script src="flow.js"></script>
 </body>
 </html>

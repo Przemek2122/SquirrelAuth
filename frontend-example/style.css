@@ -53,6 +53,11 @@ button {
 button:hover { filter: brightness(1.1); }
 button:disabled { opacity: .6; cursor: default; }
 
+button.plain { margin-left: .5rem; font-weight: 400; color: var(--accent); background: none; }
+
+form { margin: 1.25rem 0; padding: .25rem 1rem 1rem; border: 1px solid var(--border); border-radius: .5rem; }
+form [role="status"] { margin: .75rem 0 0; }
+
 .result.ok { color: var(--ok); }
 .result.error { color: var(--error); }
 .note { color: var(--muted); font-size: .9rem; }

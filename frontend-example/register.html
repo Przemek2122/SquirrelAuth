@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="style.css">
+<title>Register</title>
+</head>
+<body>
+<nav><a href="register.html" aria-current="page">Register</a><a href="index.html">Log in</a><a href="api.html">API</a></nav>
+<h1>Register</h1>
+<p class="note">Example frontend for manual testing.</p>
+<form id="start" method="post" data-path="/email/register_start" data-ok="202">
+  <label>Email <input type="email" name="email" required maxlength="255" autocomplete="email"></label>
+  <button type="submit">Continue</button>
+  <p role="status"></p>
+</form>
+<form id="finish" method="post" data-path="/email/register_finish" data-ok="201" data-done="Account created. You can now log in on the Log in page." hidden>
+  <p>An email is on its way to <strong id="sent-to"></strong>. Read it in <a id="mailpit">Mailpit</a> and enter its code.</p>
+  <input type="hidden" name="email">
+  <label>Code from the email <input type="text" name="code" required minlength="6" maxlength="6" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"></label>
+  <label>Password <input type="password" name="password" required minlength="6" maxlength="255" autocomplete="new-password"></label>
+  <label>Repeat password <input type="password" name="password_repeat" required minlength="6" maxlength="255" autocomplete="new-password"></label>
+  <button type="submit">Create account</button>
+  <button type="button" id="back" class="plain">Use another email</button>
+  <p role="status"></p>
+</form>
+<script src="api.js"></script>
+<script src="flow.js"></script>
+</body>
+</html>
