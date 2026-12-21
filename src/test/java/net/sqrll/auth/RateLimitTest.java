@@ -23,12 +23,20 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 
+import static net.sqrll.auth.signin.AuthCodeStore.Purpose.LOGIN;
+import static net.sqrll.auth.signin.AuthCodeStore.Purpose.REGISTER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Every limit and every window has a different value, so a counter that reads another counter's setting fails a test.
@@ -65,34 +73,42 @@ class RateLimitTest {
 
     private static final String CLIENT = "203.0.113.10";
     private static final String OTHER_CLIENT = "203.0.113.20";
+    private static final String EMAIL = "limited@example.com";
+    private static final String OTHER_EMAIL = "other@example.com";
 
     enum Endpoint {
-        REGISTER_START("register_start", REGISTER_LIMIT, 202, """
-                {"email": "limited@example.com"}
+        REGISTER_START("register_start", REGISTER_LIMIT, REGISTER_WINDOW, 202, """
+                {"email": "%s"}
                 """),
         // 400: the request reaches the service, which rejects the code
-        REGISTER_FINISH("register_finish", REGISTER_VERIFY_LIMIT, 400, """
-                {"email": "limited@example.com", "code": "000000",
+        REGISTER_FINISH("register_finish", REGISTER_VERIFY_LIMIT, REGISTER_VERIFY_WINDOW, 400, """
+                {"email": "%s", "code": "000000",
                  "password": "correct-horse-battery", "password_repeat": "correct-horse-battery"}
                 """),
-        LOGIN_START("login_start", LOGIN_LIMIT, 202, """
-                {"email": "limited@example.com", "password": "correct-horse-battery"}
+        LOGIN_START("login_start", LOGIN_LIMIT, LOGIN_WINDOW, 202, """
+                {"email": "%s", "password": "correct-horse-battery"}
                 """),
         // 200 while login_finish checks nothing; change it together with the endpoint
-        LOGIN_FINISH("login_finish", LOGIN_VERIFY_LIMIT, 200, """
-                {"email": "limited@example.com", "code": "000000"}
+        LOGIN_FINISH("login_finish", LOGIN_VERIFY_LIMIT, LOGIN_VERIFY_WINDOW, 200, """
+                {"email": "%s", "code": "000000"}
                 """);
 
         final String path;
         final int limit;
+        final int window;
         final int servedStatus;
         final String body;
 
-        Endpoint(String path, int limit, int servedStatus, String body) {
+        Endpoint(String path, int limit, int window, int servedStatus, String body) {
             this.path = path;
             this.limit = limit;
+            this.window = window;
             this.servedStatus = servedStatus;
             this.body = body;
+        }
+
+        String body(String email) {
+            return body.formatted(email);
         }
     }
 
@@ -100,6 +116,10 @@ class RateLimitTest {
     MockMvc mockMvc;
     @Autowired
     StringRedisTemplate redis;
+    @Autowired
+    UserRepository users;
+    @Autowired
+    AuthCodeStore codes;
     @MockitoBean
     JavaMailSender mailSender;
 
@@ -121,19 +141,102 @@ class RateLimitTest {
         call(endpoint, CLIENT).andExpect(status().isTooManyRequests());
     }
 
+    // A limit only for emails without an account would show which emails have one
+    @ParameterizedTest
+    @EnumSource(value = Endpoint.class, names = {"REGISTER_START", "LOGIN_START"})
+    void limitIsTheSameForAnEmailWithAnAccount(Endpoint endpoint) throws Exception {
+        String email = "has-account-" + endpoint.path + "@example.com";
+        users.save(new AppUser(email, "not-a-real-hash"));
+
+        for (int request = 1; request <= endpoint.limit; request++) {
+            call(endpoint, CLIENT, email).andExpect(status().is(endpoint.servedStatus));
+        }
+
+        call(endpoint, CLIENT, email).andExpect(status().isTooManyRequests());
+        verify(mailSender, times(endpoint.limit)).send(any(SimpleMailMessage.class));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Endpoint.class)
+    void rejectedRequestSaysHowLongToWait(Endpoint endpoint) throws Exception {
+        reachLimit(endpoint);
+
+        call(endpoint, CLIENT).andExpect(header().string("Retry-After", String.valueOf(endpoint.window)));
+    }
+
+    @Test
+    void rejectedRegisterStartSendsNoMail() throws Exception {
+        reachLimit(Endpoint.REGISTER_START);
+
+        verify(mailSender, times(REGISTER_LIMIT)).send(any(SimpleMailMessage.class));
+    }
+
+    @Test
+    void rejectedRegisterStartKeepsTheStoredCode() throws Exception {
+        reachLimit(Endpoint.REGISTER_START);
+        String code = codes.generateSignInCode(REGISTER, EMAIL);
+
+        call(Endpoint.REGISTER_START, CLIENT).andExpect(status().isTooManyRequests());
+
+        assertThat(codes.verifySignInCode(REGISTER, EMAIL, code)).isTrue();
+    }
+
+    @Test
+    void rejectedLoginStartKeepsTheStoredCode() throws Exception {
+        reachLimit(Endpoint.LOGIN_START);
+        String code = codes.generateSignInCode(LOGIN, EMAIL);
+
+        call(Endpoint.LOGIN_START, CLIENT).andExpect(status().isTooManyRequests());
+
+        assertThat(codes.verifySignInCode(LOGIN, EMAIL, code)).isTrue();
+    }
+
+    @Test
+    void rejectedRegisterFinishDoesNotCheckTheCode() throws Exception {
+        String code = codes.generateSignInCode(REGISTER, EMAIL);
+        reachLimit(Endpoint.REGISTER_FINISH);
+
+        callWithBody(Endpoint.REGISTER_FINISH, CLIENT, Endpoint.REGISTER_FINISH.body(EMAIL).replace("000000", code))
+                .andExpect(status().isTooManyRequests());
+
+        assertThat(users.existsByEmail(EMAIL)).isFalse();
+        assertThat(codes.verifySignInCode(REGISTER, EMAIL, code)).as("the code is still unused").isTrue();
+    }
+
     @ParameterizedTest
     @EnumSource(Endpoint.class)
     void reachedLimitLeavesTheOtherEndpointsOpen(Endpoint reached) throws Exception {
-        for (int request = 1; request <= reached.limit; request++) {
-            call(reached, CLIENT);
-        }
-        call(reached, CLIENT).andExpect(status().isTooManyRequests());
+        reachLimit(reached);
 
         for (Endpoint other : Endpoint.values()) {
             if (other != reached) {
                 call(other, CLIENT).andExpect(status().is(other.servedStatus));
             }
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Endpoint.class)
+    void reachedLimitLeavesOtherClientsOpen(Endpoint endpoint) throws Exception {
+        reachLimit(endpoint);
+
+        call(endpoint, OTHER_CLIENT, EMAIL).andExpect(status().is(endpoint.servedStatus));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Endpoint.class)
+    void reachedLimitLeavesOtherEmailsOpen(Endpoint endpoint) throws Exception {
+        reachLimit(endpoint);
+
+        call(endpoint, CLIENT, OTHER_EMAIL).andExpect(status().is(endpoint.servedStatus));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Endpoint.class)
+    void emailInOtherLetterCaseCountsAsTheSameEmail(Endpoint endpoint) throws Exception {
+        reachLimit(endpoint);
+
+        call(endpoint, CLIENT, "Limited@EXAMPLE.com").andExpect(status().isTooManyRequests());
     }
 
     @Test
@@ -143,7 +246,8 @@ class RateLimitTest {
             health(CLIENT).andExpect(status().isOk()).andExpect(content().string(containsString("UP")));
         }
 
-        health(CLIENT).andExpect(status().isTooManyRequests());
+        health(CLIENT).andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", String.valueOf(GLOBAL_WINDOW)));
         for (Endpoint endpoint : Endpoint.values()) {
             call(endpoint, CLIENT).andExpect(status().isTooManyRequests());
         }
@@ -158,6 +262,90 @@ class RateLimitTest {
 
         health(OTHER_CLIENT).andExpect(status().isOk()).andExpect(content().string(containsString("UP")));
         call(Endpoint.REGISTER_START, OTHER_CLIENT).andExpect(status().isAccepted());
+    }
+
+    // An IPv6 client can use any address of its /64 network
+    @Test
+    void addressesOfOneIpv6NetworkCountAsOneClient() throws Exception {
+        for (int request = 1; request <= GLOBAL_LIMIT; request++) {
+            health("2001:db8:0:1::" + request);
+        }
+
+        health("2001:db8:0:1:ffff::1").andExpect(status().isTooManyRequests());
+        health("2001:db8:0:2::1").andExpect(status().isOk());
+    }
+
+    @Test
+    void translatedIpv4ClientsCountSeparately() throws Exception {
+        for (int request = 1; request <= GLOBAL_LIMIT; request++) {
+            health("64:ff9b::203.0.113.1");
+        }
+
+        health("64:ff9b::203.0.113.1").andExpect(status().isTooManyRequests());
+        health("64:ff9b::203.0.113.2").andExpect(status().isOk());
+    }
+
+    @Test
+    void addressThatCannotBeReadIsRejected() throws Exception {
+        health("203.0.113.10:4711").andExpect(status().isBadRequest());
+    }
+
+    // The filter must count before Spring Security answers, or password guesses would be free
+    @Test
+    void requestsRejectedBySpringSecurityAreCounted() throws Exception {
+        for (int request = 1; request <= GLOBAL_LIMIT; request++) {
+            protectedPath().andExpect(status().isUnauthorized());
+        }
+
+        protectedPath().andExpect(status().isTooManyRequests());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Endpoint.class)
+    void addressesOfOneIpv6NetworkShareTheEndpointLimit(Endpoint endpoint) throws Exception {
+        for (int request = 1; request <= endpoint.limit; request++) {
+            call(endpoint, "2001:db8:0:1::" + request, EMAIL);
+        }
+
+        call(endpoint, "2001:db8:0:1:ffff::1", EMAIL).andExpect(status().isTooManyRequests());
+        call(endpoint, "2001:db8:0:2::1", EMAIL).andExpect(status().is(endpoint.servedStatus));
+    }
+
+    // A client that keeps trying must get back in
+    @Test
+    void laterRequestsDoNotExtendTheWindow() throws Exception {
+        call(Endpoint.LOGIN_FINISH, CLIENT);
+        Set<String> counters = redis.keys("*");
+        for (String key : counters) {
+            redis.expire(key, Duration.ofSeconds(30));
+        }
+
+        call(Endpoint.LOGIN_FINISH, CLIENT);
+
+        assertThat(counters).isNotEmpty()
+                .allSatisfy(key -> assertThat(redis.getExpire(key)).as(key).isBetween(1L, 30L));
+    }
+
+    // The service can fail between counting and setting the expiry
+    @Test
+    void counterLeftWithoutAnExpiryGetsOneWithTheNextRequest() throws Exception {
+        call(Endpoint.LOGIN_FINISH, CLIENT);
+        Set<String> counters = redis.keys("*");
+        for (String key : counters) {
+            redis.persist(key);
+        }
+
+        call(Endpoint.LOGIN_FINISH, CLIENT);
+
+        assertThat(counters).isNotEmpty()
+                .allSatisfy(key -> assertThat(redis.getExpire(key)).as(key).isPositive());
+    }
+
+    @Test
+    void counterKeysDoNotHoldTheEmail() throws Exception {
+        call(Endpoint.LOGIN_FINISH, CLIENT);
+
+        assertThat(redis.keys("*")).isNotEmpty().noneMatch(key -> key.contains(EMAIL));
     }
 
     // A counter without an expiry would block its client forever
@@ -175,11 +363,32 @@ class RateLimitTest {
         }
     }
 
+    private void reachLimit(Endpoint endpoint) throws Exception {
+        for (int request = 1; request <= endpoint.limit; request++) {
+            call(endpoint, CLIENT);
+        }
+        call(endpoint, CLIENT).andExpect(status().isTooManyRequests());
+    }
+
     private ResultActions call(Endpoint endpoint, String address) throws Exception {
+        return call(endpoint, address, EMAIL);
+    }
+
+    private ResultActions call(Endpoint endpoint, String address, String email) throws Exception {
+        return callWithBody(endpoint, address, endpoint.body(email));
+    }
+
+    private ResultActions callWithBody(Endpoint endpoint, String address, String body) throws Exception {
         return mockMvc.perform(post("/api/auth/email/" + endpoint.path).contextPath("/api")
                 .with(from(address))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(endpoint.body));
+                .content(body));
+    }
+
+    private ResultActions protectedPath() throws Exception {
+        return mockMvc.perform(get("/api/account").contextPath("/api")
+                .with(from(CLIENT))
+                .with(httpBasic("nobody@example.com", "wrong")));
     }
 
     private ResultActions health(String address) throws Exception {
