@@ -1,0 +1,22 @@
+package net.sqrll.auth.security;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
+
+import java.time.Duration;
+
+@Validated
+@ConfigurationProperties("app.rate-limit")
+public record RateLimitProperties(
+        @Valid @NotNull Limit global,
+        @Valid @NotNull Limit register,
+        @Valid @NotNull Limit register_verify,
+        @Valid @NotNull Limit login,
+        @Valid @NotNull Limit login_verify
+)
+{
+    public record Limit(@Positive int limit, @NotNull Duration window) {}
+}

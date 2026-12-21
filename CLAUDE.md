@@ -22,6 +22,7 @@ Short working rules for this project. Details: [AI_USAGE.md](AI_USAGE.md), [docs
 - The API never reveals whether an email has an account: same status, body and timing.
 - Sign-in: email and password, with optional 2FA switched on in the account settings.
 - Many instances run at once: shared state goes in Redis, never in memory.
+- Every endpoint has a rate limit.
 - Rate limits count per client address plus item (e.g. address + email), never per item alone.
 - If Redis is unreachable, rate-limited requests fail instead of passing uncounted.
 
