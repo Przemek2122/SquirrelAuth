@@ -3,6 +3,7 @@ package net.sqrll.auth.security;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
@@ -18,5 +19,5 @@ public record RateLimitProperties(
         @Valid @NotNull Limit login_verify
 )
 {
-    public record Limit(@Positive int limit, @NotNull Duration window) {}
+    public record Limit(@Positive int limit, @NotNull @DurationMin(seconds = 1) Duration window) {}
 }

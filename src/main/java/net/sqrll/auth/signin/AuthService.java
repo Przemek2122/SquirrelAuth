@@ -1,5 +1,7 @@
 package net.sqrll.auth.signin;
 
+import net.sqrll.auth.security.LimitReachedException;
+import net.sqrll.auth.security.RateLimitProperties;
 import net.sqrll.auth.security.RateLimiter;
 import net.sqrll.auth.signin.AuthCodeStore.Purpose;
 import net.sqrll.auth.user.AppUser;
@@ -20,24 +22,28 @@ public class AuthService {
     private final PasswordEncoder encoder;
     private final AuthCodeStore codeStore;
     private final RateLimiter rateLimiter;
+    private final RateLimitProperties limits;
 
     public AuthService(UserRepository users, JavaMailSender mailSender,
-                       @Value("${app.mail.from}") String from, AuthCodeStore codeStore, PasswordEncoder encoder, RateLimiter rateLimiter) {
+                       @Value("${app.mail.from}") String from, AuthCodeStore codeStore, PasswordEncoder encoder, RateLimiter rateLimiter,
+                       RateLimitProperties limits) {
         this.users = users;
         this.mailSender = mailSender;
         this.from = from;
         this.codeStore = codeStore;
         this.encoder = encoder;
         this.rateLimiter = rateLimiter;
+        this.limits = limits;
     }
 
-    public void register(String email) {
-        if (rateLimiter.countAndCheckRegisterIsLimitReached())
+    public void register(String clientAddress, String email) {
+        String normalizedMail = AppUser.normalizeEmail(email);
+
+        if (rateLimiter.countAndCheckRegisterIsLimitReached(clientAddress, normalizedMail))
         {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Limit reached.");
+            throw new LimitReachedException(limits.register().window());
         }
 
-        String normalizedMail = AppUser.normalizeEmail(email);
         boolean mailExists = users.existsByEmail(normalizedMail);
         // Made for every email, so timing and Redis errors do not show the account exists
         String code = codeStore.generateSignInCode(Purpose.REGISTER, normalizedMail);
@@ -63,13 +69,13 @@ public class AuthService {
         }
     }
 
-    public void verify_register(String email, String code, String password, String password_repeat) {
-        if (rateLimiter.countAndCheckRegisterVerifyIsLimitReached())
-        {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Limit reached.");
-        }
-
+    public void verify_register(String clientAddress, String email, String code, String password, String password_repeat) {
         String normalizedMail = AppUser.normalizeEmail(email);
+
+        if (rateLimiter.countAndCheckRegisterVerifyIsLimitReached(clientAddress, normalizedMail))
+        {
+            throw new LimitReachedException(limits.register_verify().window());
+        }
 
         if (!password.equals(password_repeat)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Passwords do not match.");
@@ -85,13 +91,14 @@ public class AuthService {
         users.save(new AppUser(normalizedMail, encoder.encode(password)));
     }
 
-    public void login(String email) {
-        if (rateLimiter.countAndCheckLoginIsLimitReached())
+    public void login(String clientAddress, String email) {
+        String normalizedMail = AppUser.normalizeEmail(email);
+
+        if (rateLimiter.countAndCheckLoginIsLimitReached(clientAddress, normalizedMail))
         {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Limit reached.");
+            throw new LimitReachedException(limits.login().window());
         }
 
-        String normalizedMail = AppUser.normalizeEmail(email);
         boolean mailExists = users.existsByEmail(normalizedMail);
         // Made for every email, so timing and Redis errors do not show the account exists
         String code = codeStore.generateSignInCode(Purpose.LOGIN, normalizedMail);
@@ -111,10 +118,12 @@ public class AuthService {
         }
     }
 
-    public void verify_login(String email, String code) {
-        if (rateLimiter.countAndCheckLoginVerifyIsLimitReached())
+    public void verify_login(String clientAddress, String email, String code) {
+        String normalizedMail = AppUser.normalizeEmail(email);
+
+        if (rateLimiter.countAndCheckLoginVerifyIsLimitReached(clientAddress, normalizedMail))
         {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Limit reached.");
+            throw new LimitReachedException(limits.login_verify().window());
         }
 
         // TODO: check the code and sign the user in; nothing is checked yet

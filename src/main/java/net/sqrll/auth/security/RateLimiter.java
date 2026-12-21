@@ -1,10 +1,24 @@
 package net.sqrll.auth.security;
 
+import org.springframework.data.redis.connection.ExpirationOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.types.Expiration;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 
 @Component
 public class RateLimiter {
+    private static final String IPV4_TRANSLATION_PREFIX = "0064ff9b0000000000000000";
+    private static final ExpirationOptions ONLY_WITHOUT_EXPIRY = ExpirationOptions.builder().nx().build();
+
     private final StringRedisTemplate redis;
     private final RateLimitProperties limits;
 
@@ -13,36 +27,75 @@ public class RateLimiter {
         this.limits = limits;
     }
 
-    public boolean countAndCheckGlobalIsLimitReached(String ipAddress)
+    public boolean countAndCheckGlobalIsLimitReached(String clientAddress)
     {
-        return countAndCheckIsLimitReached("global:" + ipAddress, limits.global());
+        return countAndCheckIsLimitReached("global:" + client(clientAddress), limits.global());
     }
 
-    public boolean countAndCheckRegisterIsLimitReached()
+    public boolean countAndCheckRegisterIsLimitReached(String clientAddress, String email)
     {
-        return countAndCheckIsLimitReached("register", limits.register());
+        return countAndCheckIsLimitReached(key("register", clientAddress, email), limits.register());
     }
 
-    public boolean countAndCheckRegisterVerifyIsLimitReached()
+    public boolean countAndCheckRegisterVerifyIsLimitReached(String clientAddress, String email)
     {
-        return countAndCheckIsLimitReached("registerVerify", limits.register_verify());
+        return countAndCheckIsLimitReached(key("registerVerify", clientAddress, email), limits.register_verify());
     }
 
-    public boolean countAndCheckLoginIsLimitReached()
+    public boolean countAndCheckLoginIsLimitReached(String clientAddress, String email)
     {
-        return countAndCheckIsLimitReached("login", limits.login());
+        return countAndCheckIsLimitReached(key("login", clientAddress, email), limits.login());
     }
 
-    public boolean countAndCheckLoginVerifyIsLimitReached()
+    public boolean countAndCheckLoginVerifyIsLimitReached(String clientAddress, String email)
     {
-        return countAndCheckIsLimitReached("loginVerify", limits.login_verify());
+        return countAndCheckIsLimitReached(key("loginVerify", clientAddress, email), limits.login_verify());
     }
 
     private boolean countAndCheckIsLimitReached(String key, RateLimitProperties.Limit limitProperties)
     {
         Long count = redis.opsForValue().increment(key);
-        if (count == 1) redis.expire(key, limitProperties.window());
+        redis.expire(key, Expiration.seconds(limitProperties.window().toSeconds()), ONLY_WITHOUT_EXPIRY);
+
         return count > limitProperties.limit();
+    }
+
+    private static String key(String limit, String clientAddress, String email)
+    {
+        return limit + ":" + client(clientAddress) + ":" + shortenMail(email);
+    }
+
+    // Fixed length: a long email must not make a long key
+    private static String shortenMail(String email)
+    {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(email.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    // An IPv6 client can use any address of its /64 network, so the whole /64 counts as one client
+    private static String client(String address)
+    {
+        InetAddress parsed;
+        try {
+            parsed = InetAddress.ofLiteral(address);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Client address not valid.", e);
+        }
+
+        if (!(parsed instanceof Inet6Address)) {
+            return parsed.getHostAddress();
+        }
+
+        // 64:ff9b::/96 holds translated IPv4 clients (RFC 6052); as one /64 they would all share a counter
+        String hex = HexFormat.of().formatHex(parsed.getAddress());
+        if (hex.startsWith(IPV4_TRANSLATION_PREFIX)) {
+            return hex;
+        }
+        return hex.substring(0, 16);
     }
 
 }
