@@ -1,6 +1,8 @@
 package net.sqrll.auth;
 
+import jakarta.servlet.http.Cookie;
 import net.sqrll.auth.signin.AuthCodeStore;
+import net.sqrll.auth.signin.AuthCodeStore.Flow;
 import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,7 +27,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 
-import static net.sqrll.auth.signin.AuthCodeStore.Purpose.LOGIN;
 import static net.sqrll.auth.signin.AuthCodeStore.Purpose.REGISTER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -171,36 +172,34 @@ class RateLimitTest {
         verify(mailSender, times(REGISTER_LIMIT)).send(any(SimpleMailMessage.class));
     }
 
-    @Test
-    void rejectedRegisterStartKeepsTheStoredCode() throws Exception {
-        reachLimit(Endpoint.REGISTER_START);
-        String code = codes.generateSignInCode(REGISTER, EMAIL);
+    @ParameterizedTest
+    @EnumSource(value = Endpoint.class, names = {"REGISTER_START", "LOGIN_START"})
+    void rejectedStartMakesNoFlow(Endpoint endpoint) throws Exception {
+        reachLimit(endpoint);
+        int flowKeys = redis.keys("flow:*").size();
+        assertThat(flowKeys).isPositive();
 
-        call(Endpoint.REGISTER_START, CLIENT).andExpect(status().isTooManyRequests());
+        call(endpoint, CLIENT)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().doesNotExist("Set-Cookie"));
 
-        assertThat(codes.verifySignInCode(REGISTER, EMAIL, code)).isTrue();
-    }
-
-    @Test
-    void rejectedLoginStartKeepsTheStoredCode() throws Exception {
-        reachLimit(Endpoint.LOGIN_START);
-        String code = codes.generateSignInCode(LOGIN, EMAIL);
-
-        call(Endpoint.LOGIN_START, CLIENT).andExpect(status().isTooManyRequests());
-
-        assertThat(codes.verifySignInCode(LOGIN, EMAIL, code)).isTrue();
+        assertThat(redis.keys("flow:*")).hasSize(flowKeys);
     }
 
     @Test
     void rejectedRegisterFinishDoesNotCheckTheCode() throws Exception {
-        String code = codes.generateSignInCode(REGISTER, EMAIL);
+        Flow flow = codes.startFlow(REGISTER, EMAIL);
         reachLimit(Endpoint.REGISTER_FINISH);
 
-        callWithBody(Endpoint.REGISTER_FINISH, CLIENT, Endpoint.REGISTER_FINISH.body(EMAIL).replace("000000", code))
+        mockMvc.perform(post("/api/auth/email/register_finish").contextPath("/api")
+                        .with(from(CLIENT))
+                        .cookie(new Cookie(RegistrationTest.REGISTER_FLOW, flow.id()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(Endpoint.REGISTER_FINISH.body(EMAIL).replace("000000", flow.code())))
                 .andExpect(status().isTooManyRequests());
 
         assertThat(users.existsByEmail(EMAIL)).isFalse();
-        assertThat(codes.verifySignInCode(REGISTER, EMAIL, code)).as("the code is still unused").isTrue();
+        assertThat(codes.verifyCode(REGISTER, flow.id(), EMAIL, flow.code())).as("the code is still unused").isTrue();
     }
 
     @ParameterizedTest
@@ -375,14 +374,10 @@ class RateLimitTest {
     }
 
     private ResultActions call(Endpoint endpoint, String address, String email) throws Exception {
-        return callWithBody(endpoint, address, endpoint.body(email));
-    }
-
-    private ResultActions callWithBody(Endpoint endpoint, String address, String body) throws Exception {
         return mockMvc.perform(post("/api/auth/email/" + endpoint.path).contextPath("/api")
                 .with(from(address))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(body));
+                .content(endpoint.body(email)));
     }
 
     private ResultActions protectedPath() throws Exception {

@@ -1,6 +1,8 @@
 package net.sqrll.auth;
 
+import jakarta.servlet.http.Cookie;
 import net.sqrll.auth.signin.AuthCodeStore;
+import net.sqrll.auth.signin.AuthCodeStore.Flow;
 import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -25,12 +27,16 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import static net.sqrll.auth.AuthCodeStoreTest.differentFrom;
+import static net.sqrll.auth.signin.AuthCodeStore.Purpose.LOGIN;
 import static net.sqrll.auth.signin.AuthCodeStore.Purpose.REGISTER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Each test uses its own email, because the tests share one database
@@ -39,6 +45,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(TestcontainersConfiguration.class)
 class RegistrationTest {
     private static final String PASSWORD = "correct-horse-battery";
+    static final String REGISTER_FLOW = "__Host-register_flow";
+    private static final String LOGIN_FLOW = "__Host-login_flow";
     // 256 characters in a valid form: one over the limit, so only the length limit rejects it
     private static final String LONG_EMAIL = "a".repeat(64) + "@" + ("b".repeat(59) + ".").repeat(3) + "example.com";
 
@@ -52,6 +60,9 @@ class RegistrationTest {
     AuthCodeStore codes;
     @MockitoBean
     JavaMailSender mailSender;
+
+    // Of the last start; sent with every finish
+    private Cookie flowCookie;
 
     @Test
     void correctCodeCreatesAccount() throws Exception {
@@ -67,7 +78,9 @@ class RegistrationTest {
     void wrongCodeCreatesNoAccount() throws Exception {
         String code = startAndReadCode("wrong-code@example.com");
 
-        finish("wrong-code@example.com", differentFrom(code), PASSWORD, PASSWORD).andExpect(status().isBadRequest());
+        finish("wrong-code@example.com", differentFrom(code), PASSWORD, PASSWORD)
+                .andExpect(status().isBadRequest())
+                .andExpect(cookie().doesNotExist(REGISTER_FLOW));
 
         assertThat(users.existsByEmail("wrong-code@example.com")).isFalse();
     }
@@ -76,7 +89,9 @@ class RegistrationTest {
     void mistypedPasswordDoesNotUseUpTheCode() throws Exception {
         String code = startAndReadCode("mistyped@example.com");
 
-        finish("mistyped@example.com", code, PASSWORD, "something-else").andExpect(status().isBadRequest());
+        finish("mistyped@example.com", code, PASSWORD, "something-else")
+                .andExpect(status().isBadRequest())
+                .andExpect(cookie().doesNotExist(REGISTER_FLOW));
         assertThat(users.existsByEmail("mistyped@example.com")).isFalse();
 
         finish("mistyped@example.com", code, PASSWORD, PASSWORD).andExpect(status().isCreated());
@@ -101,33 +116,127 @@ class RegistrationTest {
     @Test
     void correctCodeForExistingAccountIsRejectedToo() throws Exception {
         users.save(new AppUser("code-existing@example.com", encoder.encode(PASSWORD)));
-        String code = codes.generateSignInCode(REGISTER, "code-existing@example.com");
+        Flow flow = codes.startFlow(REGISTER, "code-existing@example.com");
+        flowCookie = new Cookie(REGISTER_FLOW, flow.id());
 
-        String answerForNewEmail = finish("code-new@example.com", code, PASSWORD, PASSWORD)
+        String answerForNewEmail = finish("code-new@example.com", flow.code(), PASSWORD, PASSWORD)
                 .andExpect(status().isBadRequest())
                 .andReturn().getResponse().getContentAsString();
-        finish("code-existing@example.com", code, PASSWORD, PASSWORD)
+        finish("code-existing@example.com", flow.code(), PASSWORD, PASSWORD)
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(answerForNewEmail));
 
         // Used up, so the request did check this code
-        assertThat(codes.verifySignInCode(REGISTER, "code-existing@example.com", code)).isFalse();
+        assertThat(codes.verifyCode(REGISTER, flow.id(), "code-existing@example.com", flow.code())).isFalse();
     }
 
     @Test
-    void loginCodeCannotFinishARegistration() throws Exception {
+    void codeWithoutTheFlowCookieCreatesNoAccount() throws Exception {
+        String code = startAndReadCode("no-cookie@example.com");
+        flowCookie = null;
+
+        finish("no-cookie@example.com", code, PASSWORD, PASSWORD).andExpect(status().isBadRequest());
+
+        assertThat(users.existsByEmail("no-cookie@example.com")).isFalse();
+    }
+
+    // The same status and body as for a wrong code, so the answer does not say the flow is gone
+    @Test
+    void rightCodeAfterFiveWrongTriesCreatesNoAccount() throws Exception {
+        String code = startAndReadCode("five-tries@example.com");
+
+        String answerForWrongCode = "";
+        for (int wrongTry = 1; wrongTry <= 5; wrongTry++) {
+            answerForWrongCode = finish("five-tries@example.com", differentFrom(code), PASSWORD, PASSWORD)
+                    .andExpect(status().isBadRequest())
+                    .andReturn().getResponse().getContentAsString();
+        }
+        finish("five-tries@example.com", code, PASSWORD, PASSWORD)
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(answerForWrongCode));
+
+        assertThat(users.existsByEmail("five-tries@example.com")).isFalse();
+    }
+
+    @Test
+    void longCodeAfterManyWrongTriesCreatesAccount() throws Exception {
+        for (int flow = 1; flow <= 5; flow++) {
+            Flow guessed = codes.startFlow(REGISTER, "long-code@example.com");
+            for (int wrongTry = 1; wrongTry <= 5; wrongTry++) {
+                codes.verifyCode(REGISTER, guessed.id(), "long-code@example.com", differentFrom(guessed.code()));
+            }
+        }
+
+        String code = startAndReadCode("long-code@example.com");
+        assertThat(code).hasSize(9);
+
+        finish("long-code@example.com", code, PASSWORD, PASSWORD).andExpect(status().isCreated());
+    }
+
+    // A second start, from this or another browser, must not cancel the first one
+    @Test
+    void laterStartForTheSameEmailKeepsTheEarlierFlow() throws Exception {
+        Flow earlier = codes.startFlow(REGISTER, "two-flows@example.com");
+        start("two-flows@example.com").andExpect(status().isAccepted());
+        flowCookie = new Cookie(REGISTER_FLOW, earlier.id());
+
+        finish("two-flows@example.com", earlier.code(), PASSWORD, PASSWORD).andExpect(status().isCreated());
+    }
+
+    @Test
+    void startSetsAFlowCookieThatScriptsAndOtherSitesCannotUse() throws Exception {
+        start("cookie@example.com")
+                .andExpect(cookie().value(REGISTER_FLOW, matchesPattern("[0-9a-f]{32}")))
+                .andExpect(cookie().httpOnly(REGISTER_FLOW, true))
+                .andExpect(cookie().secure(REGISTER_FLOW, true))
+                .andExpect(cookie().sameSite(REGISTER_FLOW, "Strict"))
+                .andExpect(cookie().path(REGISTER_FLOW, "/"))
+                .andExpect(cookie().maxAge(REGISTER_FLOW, 600));
+    }
+
+    // A cookie only for emails with an account would show which emails have one
+    @Test
+    void loginStartSetsTheSameFlowCookieWithAndWithoutAnAccount() throws Exception {
+        users.save(new AppUser("login-known@example.com", encoder.encode(PASSWORD)));
+
+        for (String email : List.of("login-known@example.com", "login-unknown@example.com")) {
+            loginStart(email)
+                    .andExpect(status().isAccepted())
+                    .andExpect(cookie().value(LOGIN_FLOW, matchesPattern("[0-9a-f]{32}")))
+                    .andExpect(cookie().httpOnly(LOGIN_FLOW, true))
+                    .andExpect(cookie().secure(LOGIN_FLOW, true))
+                    .andExpect(cookie().sameSite(LOGIN_FLOW, "Strict"))
+                    .andExpect(cookie().path(LOGIN_FLOW, "/"))
+                    .andExpect(cookie().maxAge(LOGIN_FLOW, 600));
+        }
+    }
+
+    @Test
+    void finishedRegistrationRemovesTheFlowCookie() throws Exception {
+        String code = startAndReadCode("cookie-removed@example.com");
+
+        finish("cookie-removed@example.com", code, PASSWORD, PASSWORD)
+                .andExpect(status().isCreated())
+                .andExpect(cookie().value(REGISTER_FLOW, ""))
+                .andExpect(cookie().secure(REGISTER_FLOW, true))
+                .andExpect(cookie().path(REGISTER_FLOW, "/"))
+                .andExpect(cookie().maxAge(REGISTER_FLOW, 0));
+    }
+
+    @Test
+    void loginFlowCannotFinishARegistration() throws Exception {
         users.save(new AppUser("login-code@example.com", encoder.encode(PASSWORD)));
-        mockMvc.perform(post("/api/auth/email/login_start").contextPath("/api")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                        {"email": "login-code@example.com", "password": "%s"}
-                        """.formatted(PASSWORD)))
-                .andExpect(status().isAccepted());
+        Cookie loginFlow = loginStart("login-code@example.com")
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getCookie(LOGIN_FLOW);
         String loginCode = readMailedCode();
+        flowCookie = new Cookie(REGISTER_FLOW, loginFlow.getValue());
 
         finish("login-code@example.com", loginCode, "another-password", "another-password")
                 .andExpect(status().isBadRequest());
 
+        // Still unused, so the registration did not read the login flow
+        assertThat(codes.verifyCode(LOGIN, loginFlow.getValue(), "login-code@example.com", loginCode)).isTrue();
         var user = users.findByEmail("login-code@example.com").orElseThrow();
         assertThat(encoder.matches(PASSWORD, user.getPasswordHash())).isTrue();
     }
@@ -138,9 +247,11 @@ class RegistrationTest {
 
         String answerForNewEmail = start("never-seen@example.com")
                 .andExpect(status().isAccepted())
+                .andExpect(cookie().exists(REGISTER_FLOW))
                 .andReturn().getResponse().getContentAsString();
         start("has-account@example.com")
                 .andExpect(status().isAccepted())
+                .andExpect(cookie().exists(REGISTER_FLOW))
                 .andExpect(content().string(answerForNewEmail));
     }
 
@@ -191,7 +302,7 @@ class RegistrationTest {
         expectInvalid(finish("not-an-email", "000000", PASSWORD, PASSWORD), "email", "Email");
         expectInvalid(finish(LONG_EMAIL, "000000", PASSWORD, PASSWORD), "email", "Size");
         expectInvalid(finish("limits@example.com", "00000", PASSWORD, PASSWORD), "code", "Size");
-        expectInvalid(finish("limits@example.com", "0000000", PASSWORD, PASSWORD), "code", "Size");
+        expectInvalid(finish("limits@example.com", "0000000000", PASSWORD, PASSWORD), "code", "Size");
         expectInvalid(finish("limits@example.com", "000000", "12345", PASSWORD), "password", "Size");
         expectInvalid(finish("limits@example.com", "000000", tooLong, PASSWORD), "password", "Size");
         expectInvalid(finish("limits@example.com", "000000", PASSWORD, "12345"), "password_repeat", "Size");
@@ -223,11 +334,21 @@ class RegistrationTest {
     }
 
     private ResultActions start(String email) throws Exception {
-        return mockMvc.perform(post("/api/auth/email/register_start").contextPath("/api")
+        ResultActions result = mockMvc.perform(post("/api/auth/email/register_start").contextPath("/api")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"email": "%s"}
                         """.formatted(email)));
+        flowCookie = result.andReturn().getResponse().getCookie(REGISTER_FLOW);
+        return result;
+    }
+
+    private ResultActions loginStart(String email) throws Exception {
+        return mockMvc.perform(post("/api/auth/email/login_start").contextPath("/api")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"email": "%s", "password": "%s"}
+                        """.formatted(email, PASSWORD)));
     }
 
     private String startAndReadCode(String email) throws Exception {
@@ -238,20 +359,20 @@ class RegistrationTest {
     private String readMailedCode() {
         var mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mailSender).send(mail.capture());
-        var code = Pattern.compile("Your code: ([A-Z0-9]{6})\\b").matcher(mail.getValue().getText());
-        assertThat(code.find()).as("the mail contains a 6-character code").isTrue();
+        var code = Pattern.compile("Your code: ([A-Z0-9]{6,9})\\b").matcher(mail.getValue().getText());
+        assertThat(code.find()).as("the mail contains a code").isTrue();
         return code.group(1);
     }
 
     private ResultActions finish(String email, String code, String password, String repeated) throws Exception {
-        return mockMvc.perform(post("/api/auth/email/register_finish").contextPath("/api")
+        var request = post("/api/auth/email/register_finish").contextPath("/api")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"email": "%s", "code": "%s", "password": "%s", "password_repeat": "%s"}
-                        """.formatted(email, code, password, repeated)));
-    }
-
-    private static String differentFrom(String code) {
-        return code.equals("000000") ? "000001" : "000000";
+                        """.formatted(email, code, password, repeated));
+        if (flowCookie != null) {
+            request.cookie(flowCookie);
+        }
+        return mockMvc.perform(request);
     }
 }
