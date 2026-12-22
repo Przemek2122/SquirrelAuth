@@ -20,7 +20,7 @@
 <form id="finish" method="post" data-path="/email/register_finish" data-ok="201" data-done="Account created. You can now log in on the Log in page." hidden>
   <p>An email is on its way to <strong id="sent-to"></strong>. Read it in <a id="mailpit">Mailpit</a> and enter its code.</p>
   <input type="hidden" name="email">
-  <label>Code from the email <input type="text" name="code" required minlength="6" maxlength="6" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"></label>
+  <label>Code from the email <input type="text" name="code" required minlength="6" maxlength="9" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"></label>
   <label>Password <input type="password" name="password" required minlength="6" maxlength="255" autocomplete="new-password"></label>
   <label>Repeat password <input type="password" name="password_repeat" required minlength="6" maxlength="255" autocomplete="new-password"></label>
   <button type="submit">Create account</button>
