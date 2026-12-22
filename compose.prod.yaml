@@ -83,12 +83,12 @@ services:
           touch 19/upgraded-from-18
         fi
 
-  # Redis keeps rate-limit counters and unused sign-up links; saved to the redis-data volume so links survive restarts
+  # Redis keeps rate-limit counters and sign-in flows; saved to the redis-data volume so they survive restarts
   redis:
     logging: *logging
     image: 'redis:8.6'
     restart: unless-stopped
-    # Memory cap; when full, Redis refuses writes instead of dropping keys, so limits fail closed and no link is lost
+    # noeviction: a full Redis refuses writes, so limits fail closed and no count of code tries is dropped
     command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '${REDIS_MAXMEMORY:-256mb}', '--maxmemory-policy', 'noeviction']
     volumes: ['redis-data:/data']
     healthcheck:

@@ -15,16 +15,24 @@ The initial version and setup were made by AI (see [AI_USAGE.md](AI_USAGE.md#his
 rewritten by hand; the AI-generated version is kept on the
 [`ai-reference`](https://github.com/Przemek2122/SquirrelAuth/tree/ai-reference) branch for comparison only.
 
-| Stage | Scope | Status |
-|---|---|---|
-| 0 | Clean-up: keep infrastructure, remove generated domain code | In progress |
-| 1 | `User` entity, sign-up, login with opaque token, `/me` | Planned |
-| 2 | Integration tests for every path | Planned |
-| 3 | Logout, revocation, password reset | Planned |
-| 4 | Email-link sign-up, rate limits | Planned |
-| 5 | Google and Microsoft login (OIDC) | Planned |
-| 6 | Introspection for other services, SQRLL integration | Planned |
-| 7 | PASETO `v4.public` (optional) | Planned |
+Current status:
+
+| Part | Status |
+|---|---|
+| Clean-up: infrastructure kept, generated domain code removed | Done |
+| `User` entity and database migration | Done |
+| Sign-up by email: a code is mailed, the code and a password make the account | Done |
+| Sign-in codes: tied to the browser that asked (flow cookie), 5 tries, longer codes after many wrong tries | Done |
+| Rate limits: per client address on every request, per client address and email on each sign-in endpoint | Done |
+| Integration tests: sign-up, codes, rate limits, client address behind a proxy, Redis and database outages | Done for the parts above |
+| Login: `login_start` mails a code | In progress: `login_finish` checks nothing and signs nobody in; the password is not compared |
+| Opaque tokens in Redis, `/me` | Planned |
+| Optional 2FA | Planned |
+| Logout, revocation, password reset | Planned |
+| Google and Microsoft login (OIDC) | Planned |
+| Introspection for other services, SQRLL integration | Planned |
+| PASETO `v4.public` (optional) | Planned |
+| `docs/API.md` | Behind the code: no flow cookie, old rules for codes |
 
 ## Architecture
 
@@ -37,7 +45,7 @@ flowchart LR
     ServiceBackend -->|introspect token| Proxy
     Proxy -->|/api| Auth[Auth server, Spring Boot]
     Auth -->|users| Postgres[(PostgreSQL)]
-    Auth -->|tokens, rate limits| Redis[(Redis)]
+    Auth -->|tokens, sign-in flows, rate limits| Redis[(Redis)]
     Auth -->|sign-up and reset mails| SMTP[SMTP]
     Auth -->|OIDC| Providers[Google, Microsoft]
 ```
@@ -76,6 +84,9 @@ Needs Java 25 and Docker.
 ```
 
 Example frontend and API: http://localhost:3000 (API under `/api`), emails: http://localhost:8025
+
+Use Chrome or Firefox on `localhost`: the sign-in cookies are `Secure`, so Safari, or any browser that opens the page
+by another address over http, drops them and the code is always rejected.
 
 Tests: `./gradlew test` (needs Docker).
 

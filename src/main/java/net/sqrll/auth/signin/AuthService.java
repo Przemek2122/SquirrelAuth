@@ -3,6 +3,7 @@ package net.sqrll.auth.signin;
 import net.sqrll.auth.security.LimitReachedException;
 import net.sqrll.auth.security.RateLimitProperties;
 import net.sqrll.auth.security.RateLimiter;
+import net.sqrll.auth.signin.AuthCodeStore.Flow;
 import net.sqrll.auth.signin.AuthCodeStore.Purpose;
 import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
@@ -36,7 +37,8 @@ public class AuthService {
         this.limits = limits;
     }
 
-    public void register(String clientAddress, String email) {
+    /** Returns the id of the started flow. */
+    public String register(String clientAddress, String email) {
         String normalizedMail = AppUser.normalizeEmail(email);
 
         if (rateLimiter.countAndCheckRegisterIsLimitReached(clientAddress, normalizedMail))
@@ -45,8 +47,8 @@ public class AuthService {
         }
 
         boolean mailExists = users.existsByEmail(normalizedMail);
-        // Made for every email, so timing and Redis errors do not show the account exists
-        String code = codeStore.generateSignInCode(Purpose.REGISTER, normalizedMail);
+        // Started for every email, so timing and Redis errors do not show the account exists
+        Flow flow = codeStore.startFlow(Purpose.REGISTER, normalizedMail);
 
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(from);
@@ -58,7 +60,7 @@ public class AuthService {
 
             mailSender.send(message);
         } else {
-            message.setText("Your code: " + code + "\n\n" + """
+            message.setText("Your code: " + flow.code() + "\n\n" + """
                 Enter it to complete your registration.
                 The code is valid for 10 minutes.
         
@@ -67,9 +69,11 @@ public class AuthService {
 
             mailSender.send(message);
         }
+
+        return flow.id();
     }
 
-    public void verify_register(String clientAddress, String email, String code, String password, String password_repeat) {
+    public void verify_register(String clientAddress, String flowId, String email, String code, String password, String password_repeat) {
         String normalizedMail = AppUser.normalizeEmail(email);
 
         if (rateLimiter.countAndCheckRegisterVerifyIsLimitReached(clientAddress, normalizedMail))
@@ -83,7 +87,7 @@ public class AuthService {
 
         boolean mailExists = users.existsByEmail(normalizedMail);
         // Checked for every email, so timing and Redis errors do not show the account exists
-        boolean codeValid = codeStore.verifySignInCode(Purpose.REGISTER, normalizedMail, code) && !mailExists;
+        boolean codeValid = codeStore.verifyCode(Purpose.REGISTER, flowId, normalizedMail, code) && !mailExists;
         if (!codeValid) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
         }
@@ -91,7 +95,8 @@ public class AuthService {
         users.save(new AppUser(normalizedMail, encoder.encode(password)));
     }
 
-    public void login(String clientAddress, String email) {
+    /** Returns the id of the started flow. */
+    public String login(String clientAddress, String email) {
         String normalizedMail = AppUser.normalizeEmail(email);
 
         if (rateLimiter.countAndCheckLoginIsLimitReached(clientAddress, normalizedMail))
@@ -100,15 +105,15 @@ public class AuthService {
         }
 
         boolean mailExists = users.existsByEmail(normalizedMail);
-        // Made for every email, so timing and Redis errors do not show the account exists
-        String code = codeStore.generateSignInCode(Purpose.LOGIN, normalizedMail);
+        // Started for every email, so timing and Redis errors do not show the account exists
+        Flow flow = codeStore.startFlow(Purpose.LOGIN, normalizedMail);
 
         if (mailExists) {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(from);
             message.setTo(normalizedMail);
             message.setSubject("Login");
-            message.setText("Your code: " + code + "\n\n" + """
+            message.setText("Your code: " + flow.code() + "\n\n" + """
                 Enter it to complete your login.
                 The code is valid for 10 minutes.
         
@@ -116,6 +121,8 @@ public class AuthService {
                 """);
             mailSender.send(message);
         }
+
+        return flow.id();
     }
 
     public void verify_login(String clientAddress, String email, String code) {

@@ -66,7 +66,7 @@ public class RateLimiter {
     }
 
     // Fixed length: a long email must not make a long key
-    private static String shortenMail(String email)
+    public static String shortenMail(String email)
     {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(email.getBytes(StandardCharsets.UTF_8));
