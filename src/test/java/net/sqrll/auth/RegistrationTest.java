@@ -8,6 +8,7 @@ import net.sqrll.auth.user.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
@@ -33,6 +34,7 @@ import static net.sqrll.auth.signin.AuthCodeStore.Purpose.REGISTER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -50,6 +52,8 @@ class RegistrationTest {
     // 256 characters in a valid form: one over the limit, so only the length limit rejects it
     private static final String LONG_EMAIL = "a".repeat(64) + "@" + ("b".repeat(59) + ".").repeat(3) + "example.com";
 
+    @Value("${app.mail.frontend-url}")
+    String frontendUrl;
     @Autowired
     MockMvc mockMvc;
     @Autowired
@@ -277,6 +281,18 @@ class RegistrationTest {
     }
 
     @Test
+    void mailsLinkToTheFrontend() throws Exception {
+        users.save(new AppUser("linked-account@example.com", encoder.encode(PASSWORD)));
+
+        start("linked-new@example.com").andExpect(status().isAccepted());
+        start("linked-account@example.com").andExpect(status().isAccepted());
+
+        var mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender, times(2)).send(mail.capture());
+        assertThat(mail.getAllValues()).allSatisfy(sent -> assertThat(sent.getText()).contains(frontendUrl));
+    }
+
+    @Test
     void mailForExistingAccountHasNoCode() throws Exception {
         users.save(new AppUser("no-code-mail@example.com", encoder.encode(PASSWORD)));
 
@@ -359,7 +375,7 @@ class RegistrationTest {
     private String readMailedCode() {
         var mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mailSender).send(mail.capture());
-        var code = Pattern.compile("Your code: ([A-Z0-9]{6,9})\\b").matcher(mail.getValue().getText());
+        var code = Pattern.compile("Your code: '([A-Z0-9]{6,9})'").matcher(mail.getValue().getText());
         assertThat(code.find()).as("the mail contains a code").isTrue();
         return code.group(1);
     }

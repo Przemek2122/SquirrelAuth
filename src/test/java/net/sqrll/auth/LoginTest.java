@@ -11,6 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
@@ -83,6 +84,8 @@ class LoginTest {
     private static final String TOKEN_FORMAT = "[A-Za-z0-9_-]{128}";
     private static final long LIFETIME = Duration.ofHours(24).toSeconds();
 
+    @Value("${app.mail.frontend-url}")
+    String frontendUrl;
     @Autowired
     MockMvc mockMvc;
     @Autowired
@@ -214,6 +217,17 @@ class LoginTest {
         loginFinish("guessed-code@example.com", lastFlow.get().code(), flow)
                 .andExpect(status().isBadRequest())
                 .andExpect(cookie().doesNotExist(TOKEN));
+    }
+
+    @Test
+    void mailLinksToTheFrontend() throws Exception {
+        account("linked-login@example.com");
+
+        loginStart("linked-login@example.com", PASSWORD);
+
+        var mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender).send(mail.capture());
+        assertThat(mail.getValue().getText()).contains(frontendUrl);
     }
 
     @Test
@@ -1099,7 +1113,7 @@ class LoginTest {
     private String readMailedCode() {
         var mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mailSender).send(mail.capture());
-        var code = Pattern.compile("Your code: ([A-Z0-9]{6,9})\\b").matcher(mail.getValue().getText());
+        var code = Pattern.compile("Your code: '([A-Z0-9]{6,9})'").matcher(mail.getValue().getText());
         assertThat(code.find()).as("the mail contains a code").isTrue();
         return code.group(1);
     }
