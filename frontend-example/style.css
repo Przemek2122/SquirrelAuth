@@ -101,3 +101,9 @@ code { font-family: var(--mono); font-size: .9em; color: var(--code); background
 .state { font-family: inherit; font-weight: 600; }
 .state-planned { color: var(--muted); border: 1px dashed var(--border); }
 .state-done, .state-implemented { color: #73daa0; background: #73daa01f; }
+
+/* An element with its own display would show even when hidden */
+[hidden] { display: none; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; margin: 1.25rem 0; padding: 1rem; border: 1px solid var(--border); border-radius: .5rem; }
+dt { color: var(--muted); }
+dd { margin: 0; overflow-wrap: anywhere; }

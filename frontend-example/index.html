@@ -9,7 +9,7 @@
 <title>Log in</title>
 </head>
 <body>
-<nav><a href="register.html">Register</a><a href="index.html" aria-current="page">Log in</a><a href="api.html">API</a></nav>
+<nav><a href="register.html">Register</a><a href="index.html" aria-current="page">Log in</a><a href="account.html">Account</a><a href="api.html">API</a></nav>
 <h1>Log in</h1>
 <p class="note">Example frontend for manual testing.</p>
 <form id="start" method="post" data-path="/email/login_start" data-ok="202">
@@ -18,7 +18,7 @@
   <button type="submit">Continue</button>
   <p role="status"></p>
 </form>
-<form id="finish" method="post" data-path="/email/login_finish" data-ok="200" data-done="Signed in. The token is in a cookie this page cannot read." hidden>
+<form id="finish" method="post" data-path="/email/login_finish" data-ok="200" data-next="account.html" hidden>
   <p>If <strong id="sent-to"></strong> has an account with this password, a code is on its way. Read it in <a id="mailpit">Mailpit</a> and enter it.</p>
   <input type="hidden" name="email">
   <label>Code from the email <input type="text" name="code" required minlength="6" maxlength="9" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"></label>

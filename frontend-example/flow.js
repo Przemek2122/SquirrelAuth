@@ -1,5 +1,6 @@
 // The Register and Log in pages: form "start" asks for the code, then form "finish" takes its place and uses the code.
 // Each form names its request in data-path and the status of a good answer in data-ok; fields are named like the API's.
+// After a good answer the last form shows its data-done text, or opens the page named in data-next.
 const start = document.getElementById("start");
 const finish = document.getElementById("finish");
 const back = document.getElementById("back");
@@ -15,7 +16,7 @@ function send(form, onOk) {
       try {
         const fields = Object.fromEntries(new FormData(form));
         const answer = await call(form.dataset.path, { method: "POST", body: JSON.stringify(fields) });
-        if (answer.status === Number(form.dataset.ok)) onOk(fields);
+        if (answer.status === Number(form.dataset.ok)) await onOk(fields);
         else show(form.querySelector("[role=status]"), false, problem(answer, `Something went wrong (${answer.status}).`));
       } finally {
         back.disabled = false;
@@ -40,6 +41,12 @@ send(start, fields => {
 });
 
 send(finish, () => {
+  if (finish.dataset.next) {
+    // Replaced, so Back does not return to a step with a used code
+    location.replace(finish.dataset.next);
+    // Never done: the buttons stay off until the browser has left the page
+    return new Promise(() => {});
+  }
   const email = finish.email.value;
   finish.reset();
   finish.email.value = email;
