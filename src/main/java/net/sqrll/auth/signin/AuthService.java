@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class AuthService {
@@ -155,7 +156,25 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
         }
 
-        return tokens.create(user.get().getId());
+        return tokens.create(user.get().getId(), user.get().getSessionGeneration());
+    }
+
+    /** Ends the session of the token, with all its tokens. */
+    public void logout(String clientAddress, UUID userId, String token) {
+        countLogout(clientAddress, userId);
+        tokens.endSession(token);
+    }
+
+    /** Ends every session of the user. */
+    public void logoutAll(String clientAddress, UUID userId) {
+        countLogout(clientAddress, userId);
+        users.endSessions(userId);
+    }
+
+    private void countLogout(String clientAddress, UUID userId) {
+        if (rateLimiter.countAndCheckLogoutIsLimitReached(clientAddress, userId)) {
+            throw new LimitReachedException(limits.logout().window());
+        }
     }
 
     private boolean isPasswordOfAccount(String email, String password) {

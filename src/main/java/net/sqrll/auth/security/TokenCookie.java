@@ -5,6 +5,8 @@ import net.sqrll.auth.signin.TokenStore.Token;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 
+import java.time.Duration;
+
 /** The cookie a browser keeps its token in. Scripts of a page cannot read it. */
 public final class TokenCookie {
     // __Host- makes the browser refuse this cookie when another subdomain tries to set it
@@ -22,5 +24,9 @@ public final class TokenCookie {
                 .maxAge(token.lifetime())
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    public static void remove(HttpServletResponse response) {
+        set(response, new Token("", Duration.ZERO));
     }
 }

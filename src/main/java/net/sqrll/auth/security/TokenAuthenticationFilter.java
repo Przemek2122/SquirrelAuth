@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import net.sqrll.auth.signin.TokenStore;
 import net.sqrll.auth.signin.TokenStore.Session;
+import net.sqrll.auth.user.UserRepository;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -15,6 +16,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.WebUtils;
 
+import java.util.UUID;
+import java.util.Set;
 import java.io.IOException;
 import java.util.Optional;
 
@@ -24,14 +27,17 @@ import java.util.Optional;
  */
 public class TokenAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER = "Bearer ";
+    private static final Set<String> LOGOUT_PATHS = Set.of("/auth/logout", "/auth/logout_all");
 
     private static final String SIGNED_IN_BY_COOKIE = TokenAuthenticationFilter.class.getName() + ".cookie";
 
     private final TokenStore tokens;
     private final RateLimiter rateLimiter;
     private final RateLimitProperties limits;
+    private final UserRepository users;
 
-    TokenAuthenticationFilter(TokenStore tokens, RateLimiter rateLimiter, RateLimitProperties limits) {
+    TokenAuthenticationFilter(TokenStore tokens, RateLimiter rateLimiter, RateLimitProperties limits, UserRepository users) {
+        this.users = users;
         this.tokens = tokens;
         this.rateLimiter = rateLimiter;
         this.limits = limits;
@@ -49,18 +55,34 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
                 ? header.substring(BEARER.length()) : null;
     }
 
+    /** The token the request is signed in by: the one of the header, else the one of the cookie, or null. */
+    public static String token(HttpServletRequest request) {
+        String bearer = bearerToken(request);
+        return bearer != null ? bearer : cookieToken(request);
+    }
+
+    private static String cookieToken(HttpServletRequest request) {
+        var cookie = WebUtils.getCookie(request, TokenCookie.NAME);
+        return cookie != null ? cookie.getValue() : null;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
         String bearer = bearerToken(request);
         String token = bearer != null ? bearer : cookieToken(request);
-        Optional<Session> session = tokens.find(token);
+        // The account is read for every request, so a disabled account and "log out everywhere" work at once
+        Optional<Session> session = tokens.find(token).filter(found -> users.findById(found.userId())
+                .filter(user -> user.acceptsSessionOf(found.generation())).isPresent());
         if (session.isEmpty()) {
             filterChain.doFilter(request, response);
 
             return;
         }
 
-        if (rateLimiter.countAndCheckUserIsLimitReached(session.get().userId())) {
+        UUID userId = session.get().userId();
+        // A logout is counted where it ends a session: someone with a copied token must not be able to stop it
+        boolean logout = LOGOUT_PATHS.contains(request.getRequestURI().substring(request.getContextPath().length()));
+        if (!logout && rateLimiter.countAndCheckUserIsLimitReached(userId)) {
             response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(limits.user().window().toSeconds()));
             response.sendError(HttpStatus.TOO_MANY_REQUESTS.value());
 
@@ -78,14 +100,9 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
 
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                session.get().userId(), null, AuthorityUtils.createAuthorityList("ROLE_USER")));
+                userId, null, AuthorityUtils.createAuthorityList("ROLE_USER")));
         SecurityContextHolder.setContext(context);
 
         filterChain.doFilter(request, response);
-    }
-
-    private static String cookieToken(HttpServletRequest request) {
-        var cookie = WebUtils.getCookie(request, TokenCookie.NAME);
-        return cookie != null ? cookie.getValue() : null;
     }
 }

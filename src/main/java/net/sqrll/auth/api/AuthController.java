@@ -12,7 +12,6 @@ import net.sqrll.auth.security.TokenCookie;
 import net.sqrll.auth.signin.AuthService;
 import net.sqrll.auth.signin.TokenStore;
 import net.sqrll.auth.signin.TokenStore.Token;
-import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -82,9 +81,31 @@ public class AuthController {
     @GetMapping("/me")
     public MeResponse me(@AuthenticationPrincipal UUID userId) {
         return users.findById(userId)
-                .filter(AppUser::isEnabled)
                 .map(user -> new MeResponse(user.getId(), user.getEmail()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+    }
+
+    /** Ends the session of the sent token, on this device only */
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(@AuthenticationPrincipal UUID userId, HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
+        signInService.logout(httpRequest.getRemoteAddr(), userId, TokenAuthenticationFilter.token(httpRequest));
+        removeOwnCookie(httpRequest, httpResponse);
+    }
+
+    /** Ends every session of the user, on all devices */
+    @PostMapping("/logout_all")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logoutAll(@AuthenticationPrincipal UUID userId, HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
+        signInService.logoutAll(httpRequest.getRemoteAddr(), userId);
+        removeOwnCookie(httpRequest, httpResponse);
+    }
+
+    // A request signed in by the header may carry the cookie of another session, which was not ended
+    private static void removeOwnCookie(HttpServletRequest request, HttpServletResponse response) {
+        if (TokenAuthenticationFilter.isSignedInByCookie(request)) {
+            TokenCookie.remove(response);
+        }
     }
 
     /**

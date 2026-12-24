@@ -13,7 +13,8 @@ import java.time.Duration;
 /**
  * Settings of the tokens of signed-in users.
  *
- * @param length           characters of a token; 43 hold 256 random bits, a cookie holds about 4000
+ * @param length           characters of a token: 22 name its session, the rest (at least 21, 126 random bits) are its
+ *                         own; a cookie holds about 4000
  * @param lifetime         how long a token works; one with less than half of it left is replaced
  * @param sessionLifetime  how long after signing in tokens can still be replaced
  * @param replacedLifetime how long a replaced token still works, for requests sent before the new one arrived

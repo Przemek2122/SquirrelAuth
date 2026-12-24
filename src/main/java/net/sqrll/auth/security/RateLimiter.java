@@ -59,6 +59,12 @@ public class RateLimiter {
         return countAndCheckIsLimitReached("user:" + userId, limits.user());
     }
 
+    // Counted only for a logout that goes on to end a session, so a copied token cannot use this up and stay signed in
+    public boolean countAndCheckLogoutIsLimitReached(String clientAddress, UUID userId)
+    {
+        return countAndCheckIsLimitReached("logout:" + client(clientAddress) + ":" + userId, limits.logout());
+    }
+
     private boolean countAndCheckIsLimitReached(String key, RateLimitProperties.Limit limitProperties)
     {
         Long count = redis.opsForValue().increment(key);

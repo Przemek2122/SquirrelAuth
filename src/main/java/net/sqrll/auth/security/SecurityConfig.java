@@ -3,6 +3,7 @@ package net.sqrll.auth.security;
 import net.sqrll.auth.signin.TokenProperties;
 import net.sqrll.auth.signin.TokenStore;
 import net.sqrll.auth.user.PasswordPolicy;
+import net.sqrll.auth.user.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -39,7 +40,8 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, TokenStore tokens, RateLimiter rateLimiter,
-                                            RateLimitProperties limits, TokenProperties tokenSettings) throws Exception {
+                                            RateLimitProperties limits, TokenProperties tokenSettings,
+                                            UserRepository users) throws Exception {
         CookieCsrfTokenRepository csrfTokens = CookieCsrfTokenRepository.withHttpOnlyFalse();
         // __Host- makes the browser refuse this cookie when another subdomain tries to set it
         csrfTokens.setCookieName(CSRF_COOKIE);
@@ -62,12 +64,12 @@ public class SecurityConfig {
                         // Only a request signed in by the cookie: nothing else is sent by a browser on its own
                         .requireCsrfProtectionMatcher(request -> !SAFE_METHODS.contains(request.getMethod())
                                 && TokenAuthenticationFilter.isSignedInByCookie(request)))
-                // Spring's own /logout removes no token; off until the real logout exists
+                // Spring's own /logout removes no token; the real one is /auth/logout
                 .logout(logout -> logout.disable())
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // Before the CSRF check, which asks whether the request is signed in by the cookie
-                .addFilterBefore(new TokenAuthenticationFilter(tokens, rateLimiter, limits), CsrfFilter.class)
+                .addFilterBefore(new TokenAuthenticationFilter(tokens, rateLimiter, limits, users), CsrfFilter.class)
                 .exceptionHandling(handling -> handling.authenticationEntryPoint((request, response, exception) -> {
                     response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
                     response.sendError(HttpStatus.UNAUTHORIZED.value());

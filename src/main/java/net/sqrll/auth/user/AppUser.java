@@ -26,6 +26,10 @@ public class AppUser {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    // Never written back by a save: only the database raises it, so an account read earlier cannot undo that
+    @Column(name = "session_generation", nullable = false, updatable = false)
+    private int sessionGeneration;
+
     protected AppUser() {
     }
 
@@ -48,4 +52,11 @@ public class AppUser {
     public String getPasswordHash() { return passwordHash; }
     public boolean isEnabled() { return enabled; }
     public Instant getCreatedAt() { return createdAt; }
+
+    public int getSessionGeneration() { return sessionGeneration; }
+
+    /** Whether a session made under this generation still signs the user in. */
+    public boolean acceptsSessionOf(int generation) {
+        return enabled && generation == sessionGeneration;
+    }
 }

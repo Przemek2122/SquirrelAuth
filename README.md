@@ -23,13 +23,14 @@ Current status:
 | `User` entity and database migration | Done |
 | Sign-up by email: a code is mailed, the code and a password make the account | Done |
 | Sign-in codes: tied to the browser that asked (flow cookie), 5 tries, longer codes after many wrong tries | Done |
-| Rate limits: per client address on every request, per client address and email on each sign-in endpoint, per signed-in user | Done |
+| Rate limits: per client address on every request, per client address and email on each sign-in endpoint, per signed-in user, logout counted apart | Done |
 | Login: `login_start` checks the password and mails a code, `login_finish` checks the code and signs the user in | Done |
 | Opaque tokens in Redis: in a cookie or the `Authorization` header, replaced before they end, `/auth/me` | Done |
 | CSRF protection: a request that changes something and is signed in by the cookie needs the `X-XSRF-TOKEN` header | Done |
 | Integration tests: sign-up, login, tokens, codes, rate limits, client address behind a proxy, Redis and database outages | Done for the parts above |
 | Optional 2FA | Planned |
-| Logout, revocation, password reset | Planned |
+| Logout and revocation: `logout` ends one session, `logout_all` all of them; a disabled account and a copied token are signed out | Done |
+| Password reset | Planned |
 | Google and Microsoft login (OIDC) | Planned |
 | Introspection for other services, SQRLL integration | Planned |
 | PASETO `v4.public` (optional) | Planned |
