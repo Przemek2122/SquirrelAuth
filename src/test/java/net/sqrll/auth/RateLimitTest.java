@@ -18,6 +18,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -33,10 +34,10 @@ import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -89,8 +90,7 @@ class RateLimitTest {
         LOGIN_START("login_start", LOGIN_LIMIT, LOGIN_WINDOW, 202, """
                 {"email": "%s", "password": "correct-horse-battery"}
                 """),
-        // 200 while login_finish checks nothing; change it together with the endpoint
-        LOGIN_FINISH("login_finish", LOGIN_VERIFY_LIMIT, LOGIN_VERIFY_WINDOW, 200, """
+        LOGIN_FINISH("login_finish", LOGIN_VERIFY_LIMIT, LOGIN_VERIFY_WINDOW, 400, """
                 {"email": "%s", "code": "000000"}
                 """);
 
@@ -121,6 +121,8 @@ class RateLimitTest {
     UserRepository users;
     @Autowired
     AuthCodeStore codes;
+    @Autowired
+    PasswordEncoder encoder;
     @MockitoBean
     JavaMailSender mailSender;
 
@@ -147,7 +149,8 @@ class RateLimitTest {
     @EnumSource(value = Endpoint.class, names = {"REGISTER_START", "LOGIN_START"})
     void limitIsTheSameForAnEmailWithAnAccount(Endpoint endpoint) throws Exception {
         String email = "has-account-" + endpoint.path + "@example.com";
-        users.save(new AppUser(email, "not-a-real-hash"));
+        // The password of every request: login_start mails a code only for the right one
+        users.save(new AppUser(email, encoder.encode("correct-horse-battery")));
 
         for (int request = 1; request <= endpoint.limit; request++) {
             call(endpoint, CLIENT, email).andExpect(status().is(endpoint.servedStatus));
@@ -181,7 +184,8 @@ class RateLimitTest {
 
         call(endpoint, CLIENT)
                 .andExpect(status().isTooManyRequests())
-                .andExpect(header().doesNotExist("Set-Cookie"));
+                .andExpect(cookie().doesNotExist(RegistrationTest.REGISTER_FLOW))
+                .andExpect(cookie().doesNotExist(RegistrationTest.LOGIN_FLOW));
 
         assertThat(redis.keys("flow:*")).hasSize(flowKeys);
     }
@@ -289,7 +293,7 @@ class RateLimitTest {
         health("203.0.113.10:4711").andExpect(status().isBadRequest());
     }
 
-    // The filter must count before Spring Security answers, or password guesses would be free
+    // The filter must count before Spring Security answers, or requests without a token would be free
     @Test
     void requestsRejectedBySpringSecurityAreCounted() throws Exception {
         for (int request = 1; request <= GLOBAL_LIMIT; request++) {
@@ -382,8 +386,7 @@ class RateLimitTest {
 
     private ResultActions protectedPath() throws Exception {
         return mockMvc.perform(get("/api/account").contextPath("/api")
-                .with(from(CLIENT))
-                .with(httpBasic("nobody@example.com", "wrong")));
+                .with(from(CLIENT)));
     }
 
     private ResultActions health(String address) throws Exception {

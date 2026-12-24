@@ -46,7 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class RegistrationTest {
     private static final String PASSWORD = "correct-horse-battery";
     static final String REGISTER_FLOW = "__Host-register_flow";
-    private static final String LOGIN_FLOW = "__Host-login_flow";
+    static final String LOGIN_FLOW = "__Host-login_flow";
     // 256 characters in a valid form: one over the limit, so only the length limit rejects it
     private static final String LONG_EMAIL = "a".repeat(64) + "@" + ("b".repeat(59) + ".").repeat(3) + "example.com";
 

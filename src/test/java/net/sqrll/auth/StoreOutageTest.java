@@ -2,6 +2,7 @@ package net.sqrll.auth;
 
 import net.sqrll.auth.RateLimitTest.Endpoint;
 import net.sqrll.auth.security.RateLimiter;
+import net.sqrll.auth.signin.TokenStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -49,6 +51,8 @@ class StoreOutageTest {
         GenericContainer<?> redisContainer;
         @Autowired
         RateLimiter rateLimiter;
+        @Autowired
+        TokenStore tokens;
         @MockitoBean
         JavaMailSender mailSender;
 
@@ -81,6 +85,14 @@ class StoreOutageTest {
                     .isInstanceOf(DataAccessException.class);
             assertThatThrownBy(() -> rateLimiter.countAndCheckLoginVerifyIsLimitReached(ADDRESS, EMAIL))
                     .isInstanceOf(DataAccessException.class);
+            assertThatThrownBy(() -> rateLimiter.countAndCheckUserIsLimitReached(UUID.randomUUID()))
+                    .isInstanceOf(DataAccessException.class);
+        }
+
+        // Or a request with a token would go on signed out, as if the token were unknown
+        @Test
+        void tokenLookupFails() {
+            assertThatThrownBy(() -> tokens.find("A".repeat(128))).isInstanceOf(DataAccessException.class);
         }
     }
 
