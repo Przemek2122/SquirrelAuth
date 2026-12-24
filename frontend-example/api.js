@@ -6,9 +6,15 @@ const API = "/api/auth";
 // Where the emails of a local run can be read (the Mailpit of compose.yaml; it has no https there)
 const MAILPIT = "http://localhost:8025";
 
-// X-Requested-With: a failed login then answers 401 without asking the browser to show its own login window.
+// The backend refuses a request of a signed-in browser that changes something without this header: another website
+// can make the browser send the request, but cannot read the cookie to fill the header in.
+function csrfHeader() {
+  const cookie = document.cookie.split("; ").find(part => part.startsWith("__Host-XSRF-TOKEN="));
+  return cookie ? { "X-XSRF-TOKEN": decodeURIComponent(cookie.slice("__Host-XSRF-TOKEN=".length)) } : {};
+}
+
 async function call(path, options = {}) {
-  const headers = { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest", ...options.headers };
+  const headers = { "Content-Type": "application/json", ...csrfHeader(), ...options.headers };
   let response;
   try {
     response = await fetch(API + path, { ...options, headers });

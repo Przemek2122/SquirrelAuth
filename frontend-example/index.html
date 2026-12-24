@@ -13,15 +13,13 @@
 <h1>Log in</h1>
 <p class="note">Example frontend for manual testing.</p>
 <form id="start" method="post" data-path="/email/login_start" data-ok="202">
-  <p class="note">Not done in the backend yet: the password is not compared with the account, so any password gets the code sent.</p>
   <label>Email <input type="email" name="email" required maxlength="255" autocomplete="email"></label>
   <label>Password <input type="password" name="password" required minlength="6" maxlength="255" autocomplete="current-password"></label>
   <button type="submit">Continue</button>
   <p role="status"></p>
 </form>
-<form id="finish" method="post" data-path="/email/login_finish" data-ok="200" data-done="The server took the request. Nobody is signed in: this step is not done in the backend yet." hidden>
-  <p>If <strong id="sent-to"></strong> has an account, a code is on its way. Read it in <a id="mailpit">Mailpit</a> and enter it.</p>
-  <p class="note">Not done in the backend yet: any code is accepted and nobody is signed in.</p>
+<form id="finish" method="post" data-path="/email/login_finish" data-ok="200" data-done="Signed in. The token is in a cookie this page cannot read." hidden>
+  <p>If <strong id="sent-to"></strong> has an account with this password, a code is on its way. Read it in <a id="mailpit">Mailpit</a> and enter it.</p>
   <input type="hidden" name="email">
   <label>Code from the email <input type="text" name="code" required minlength="6" maxlength="9" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"></label>
   <button type="submit">Log in</button>
