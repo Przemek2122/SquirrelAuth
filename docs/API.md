@@ -2,11 +2,12 @@
 
 > AI generated. Lists only the endpoints that exist in the code.
 
-Base path: `/api`. All requests and responses use JSON. All endpoints require HTTPS outside local development.
-Errors use `application/problem+json` (RFC 9457).
+Base path: `/api`. All requests and responses use JSON. All cookies are `Secure`, so a browser needs HTTPS.
+Errors answered by an endpoint use `application/problem+json` (RFC 9457); the message is in the `detail` field.
+Errors answered before the request reaches an endpoint (`401`, `403`, the `429` of the limits per client address and
+per user, `500`) do not: rely on their status and headers only.
 
-The `/api/auth` endpoints can also answer `500` when a service they use (database, Redis, mail server) cannot be
-reached.
+All numbers of limits and lifetimes below are the defaults of `application.properties`. A deployment can change them.
 
 ## Endpoints
 
@@ -14,11 +15,145 @@ reached.
 |---|---|---|---|
 | POST | `/api/auth/email/register_start` | None | Send a registration code by email |
 | POST | `/api/auth/email/register_finish` | None | Create the account with the code and a password |
-| POST | `/api/auth/email/login_start` | None | Send a login code by email |
-| POST | `/api/auth/email/login_finish` | None | Not done yet: checks the request format only |
+| POST | `/api/auth/email/login_start` | None | Check the password and send a login code by email |
+| POST | `/api/auth/email/login_finish` | None | Sign in with the code: answers the token cookie |
+| GET | `/api/auth/me` | Token | The signed-in user |
+| POST | `/api/auth/refresh_with_bearer` | Token in the `Authorization` header | Replace the token by a new one |
+| POST | `/api/auth/logout` | Token | End the session of the sent token |
+| POST | `/api/auth/logout_all` | Token | End every session of the user |
 | GET | `/api/actuator/health` | None | Health check |
 
-The server lowercases every `email` before using it.
+Every other path needs a token and answers `401` without one.
+
+## Rules for all endpoints
+
+### Email
+
+Every `email` is checked as it was sent. Then the server removes spaces at both ends and lowercases it.
+
+### Codes and flows
+
+`register_start` and `login_start` each start a flow. A flow has an id and a code.
+
+- The id goes to the client in a cookie. The code goes to the mailbox. The matching `_finish` request needs both.
+- The id is 32 characters of `0`–`9` and `a`–`f`.
+- The code is 6 characters of capital letters `A`–`Z` and digits `0`–`9`.
+- A flow is valid for 10 minutes.
+- The right code works once.
+- A flow takes 5 tries. The fifth wrong try removes the flow.
+- The `email` of the `_finish` request must be the one of the `_start` request.
+- A registration flow cannot finish a login, and a login flow cannot finish a registration.
+- A new `_start` request does not end earlier flows. It replaces the cookie, so a browser holds only the newest one.
+- Flows open at once per email: No limit, apart from the rate limits.
+
+Longer codes: the server counts the tries of each email, from every client address, for registration and login
+together. The count ends one day after its first try, or with a right code. From 25 tries on, new codes for that
+email have 9 characters. Above 25 tries, a 6-character code is not accepted any more.
+
+### Cookies
+
+| Cookie | Set by | Value | Attributes | Lifetime |
+|---|---|---|---|---|
+| `__Host-register_flow` | `register_start` | Flow id | `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` | 10 minutes |
+| `__Host-login_flow` | `login_start` | Flow id | `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` | 10 minutes |
+| `__Host-token` | `login_finish`, and any request that replaces the token | The token | `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` | As long as the token works: 24 hours, or less at the end of the session |
+| `__Host-XSRF-TOKEN` | Any request that comes without this cookie | CSRF value | `Secure`, `SameSite=Strict`, `Path=/`; not `HttpOnly`, so the page can read it | 30 days |
+
+No cookie has a `Domain` attribute. A cookie is removed by an empty value with `Max-Age=0`.
+
+### Token
+
+- A token is exactly 128 characters of `A`–`Z`, `a`–`z`, `0`–`9`, `_` and `-`. A value of another form is never accepted.
+- The only place a token is first given is the `__Host-token` cookie of `login_finish`. No response body of
+  `login_finish` holds it.
+- A request sends the token in one of two ways:
+  - the `__Host-token` cookie;
+  - the header `Authorization: Bearer <token>`. The word `Bearer` can be in any letter case.
+- If the request has a `Bearer` header, the cookie is not looked at, also when the token of the header does not work.
+  A header of another scheme (e.g. `Basic`) is ignored and the cookie is used.
+- A token works for 24 hours.
+- A session starts at `login_finish` and lasts 30 days. No token works longer than its session. After that the user
+  signs in again.
+- Sessions of one user at once: No limit.
+
+Replacing a token:
+
+- Cookie: the server does it on its own. When a request is signed in by the cookie and the token has less than
+  half of its lifetime left (12 hours), the response sets a new `__Host-token` cookie.
+- Header: the client asks for it with `POST /api/auth/refresh_with_bearer`. A token sent in the header is never
+  replaced on its own.
+- A token is not replaced on its own when the session ends before a new token could work 30 seconds longer.
+- A replaced token still works for 30 seconds, or less if it had less left. It cannot be replaced again.
+- If a replaced token is used after that time, the whole session ends: the server takes it as a copied token. The
+  server notices this for 24 hours after the token was replaced.
+
+A token stops working at once when:
+
+- its session was ended by `logout`;
+- `logout_all` was called for the user;
+- the account was disabled or removed. Enabling the account again does not bring its sessions back.
+
+### CSRF
+
+A request needs the header `X-XSRF-TOKEN` when both are true:
+
+- its method is not `GET`, `HEAD`, `TRACE` or `OPTIONS`;
+- it is signed in by a working token from the `__Host-token` cookie.
+
+So a browser that is signed in needs it for every `POST`: `logout`, `logout_all`, `refresh_with_bearer`, and also the
+four `/api/auth/email/` endpoints.
+
+The header value is the value of the `__Host-XSRF-TOKEN` cookie. A request without this cookie gets one in its
+response, whatever the status. The cookie is not replaced while the browser has one.
+
+Without the header, with an empty or wrong value, or without the cookie, the answer is `403`.
+
+The header is not needed when the request is signed in by the `Authorization` header, or has no working token.
+
+### Pages on another address
+
+A browser page on another origin can call the API only when its origin is listed in `app.cors.allowed-origins`.
+The default list is empty. Allowed methods: `GET`, `POST`. Allowed request headers: `Content-Type`, `Authorization`.
+The server does not allow cookies in such requests. A request from an origin that is not listed gets `403`.
+
+### Rate limits
+
+| Limit | Counted per | Requests | Window | Applies to |
+|---|---|---|---|---|
+| Global | Client address | 100 | 1 minute | Every request, the health check too |
+| User | Signed-in user, from any address and with any token | 25 | 1 minute | Every request with a working token, except `logout` and `logout_all` |
+| Register | Client address + email | 10 | 30 minutes | `register_start` |
+| Register verify | Client address + email | 10 | 30 minutes | `register_finish` |
+| Login | Client address + email | 10 | 30 minutes | `login_start` |
+| Login verify | Client address + email | 10 | 30 minutes | `login_finish` |
+| Logout | Client address + user | 25 | 1 minute | `logout` and `logout_all` together |
+
+- The window starts with the first counted request. A refused request is counted too.
+- With a limit of 10, ten requests are served and the eleventh is refused.
+- An IPv6 client counts by its `/64` network. Addresses in `64:ff9b::/96` (translated IPv4) count one by one.
+- The user limit counts only requests with a working token. A request with a wrong token counts for no user.
+- The four limits per email count a request only after its fields passed the format checks.
+- The answer to a reached limit is `429` with the header `Retry-After`. Its value is the whole window in seconds,
+  not the time left: `60` for the global, user and logout limits, `1800` for the other four.
+- The `429` of the global and user limits has no `problem+json` body. The other five have one, with
+  `Limit reached.` in `detail`.
+- The user limit is checked before CSRF: a user over the limit gets `429` also without the `X-XSRF-TOKEN` header.
+
+### Statuses any endpoint can answer
+
+| Status | Meaning |
+|---|---|
+| 400 | The proxy gave a client address that is not a plain IP address |
+| 403 | The `X-XSRF-TOKEN` header is needed and is missing or wrong, see [CSRF](#csrf); or the origin is not allowed |
+| 429 | Global limit reached; or, with a working token, user limit reached. Header `Retry-After: 60` |
+| 500 | Redis cannot be reached: no request is served, because it could not be counted. The health check answers `500` then too |
+| 500 | The database or the mail server cannot be reached and the request needs it |
+
+`401` answers come with the header `WWW-Authenticate: Bearer`. The causes are the same for every endpoint that needs
+a token: no token, a token of another form, an unknown or expired token, an ended session, a disabled or removed
+account. The answer is the same for all of them.
+
+## Endpoint details
 
 ### POST /api/auth/email/register_start
 
@@ -32,23 +167,26 @@ Request:
 |---|---|---|---|
 | `email` | string | Yes | Valid email address, not blank, at most 255 characters |
 
-Sends an email to the address. Without an account: a 6-character code of capital letters `A`–`Z` and digits `0`–`9`. With an
-account: a note that the account already exists. The answer is the same in both cases.
+Starts a registration flow and sends an email to the address. Without an account: the code. With an account: a note
+that the account already exists, and no code. The answer is the same in both cases.
+
+Response: no body. Sets the cookie `__Host-register_flow` with the flow id, for 10 minutes.
 
 Limits:
 
-- The code is valid for 10 minutes and works once.
-- A new request replaces the previous registration code for that email.
-- Requests per client: No limit.
+- 10 requests in 30 minutes per client address + email.
+- The code is valid for 10 minutes, see [Codes and flows](#codes-and-flows).
 
 | Status | Meaning |
 |---|---|
-| 202 | Accepted, no body |
-| 400 | Missing, blank or invalid email, or longer than 255 characters |
+| 202 | Accepted, no body. The same whether the email has an account or not |
+| 400 | Missing, blank or invalid email, or longer than 255 characters; or the body is not valid JSON |
+| 429 | Limit reached. Header `Retry-After: 1800` |
+| 500 | Redis, the database or the mail server cannot be reached |
 
 ### POST /api/auth/email/register_finish
 
-Request:
+Request, with the cookie `__Host-register_flow` of `register_start`:
 
 ```json
 {
@@ -61,25 +199,33 @@ Request:
 
 | Field | Type | Required | Constraints |
 |---|---|---|---|
-| `email` | string | Yes | Valid email address, not blank, at most 255 characters |
-| `code` | string | Yes | Exactly 6 characters, not blank; the format check does not look at which characters; small letters count as capital ones |
+| `email` | string | Yes | Valid email address, not blank, at most 255 characters; must be the email of `register_start` |
+| `code` | string | Yes | 6 to 9 characters, not blank; the format check does not look at which characters; small letters count as capital ones |
 | `password` | string | Yes | 6 to 255 characters, not blank; any characters |
 | `password_repeat` | string | Yes | 6 to 255 characters, not blank; must equal `password` |
+| `__Host-register_flow` (cookie) | string | Yes | The flow id: 32 characters of `0`–`9` and `a`–`f` |
 
-Creates the account when the code is the one sent to that email by `register_start`.
+Creates the account when the code is the one of the flow. The new account is not signed in.
+
+A password of 6 or 7 characters is accepted here, but `login_start` never accepts a password shorter than 8
+characters. An account with such a password cannot sign in.
+
+Response: no body. Removes the cookie `__Host-register_flow`. An error answer keeps the cookie.
 
 Limits:
 
-- The passwords are compared before the code, so a request with different passwords does not use up the code.
-- A wrong code does not use up the stored code.
-- Wrong code attempts per email or client: No limit.
+- 10 requests in 30 minutes per client address + email. A request with different passwords is counted too.
+- The passwords are compared before the code, so a request with different passwords does not use a try of the flow.
+- 5 tries per flow, see [Codes and flows](#codes-and-flows).
 
 | Status | Meaning |
 |---|---|
 | 201 | Account created, no body |
-| 400 | A field is missing, blank or outside its limits |
+| 400 | A field is missing, blank or outside its limits; or the body is not valid JSON |
 | 400 | `Passwords do not match.` |
-| 400 | `Code is invalid or expired.`: wrong code, expired code, no code requested, or the email already has an account. The answer is the same for all four, so it does not reveal whether an account exists |
+| 400 | `Code is invalid or expired.`: wrong code, expired flow, flow used up, missing or wrong flow cookie, another email than in `register_start`, or the email already has an account. The answer is the same for all of them, so it does not reveal whether an account exists |
+| 429 | Limit reached. Header `Retry-After: 1800` |
+| 500 | Redis or the database cannot be reached; or two requests created the same account at the same moment |
 
 ### POST /api/auth/email/login_start
 
@@ -92,25 +238,28 @@ Request:
 | Field | Type | Required | Constraints |
 |---|---|---|---|
 | `email` | string | Yes | Valid email address, not blank, at most 255 characters |
-| `password` | string | Yes | 6 to 255 characters, not blank; the format is checked but the password is not compared with the account yet |
+| `password` | string | Yes | 6 to 255 characters, not blank; a password shorter than 8 characters passes this check but never matches an account |
 
-With an account: sends a 6-character code of capital letters `A`–`Z` and digits `0`–`9` to the address. Without an account:
-sends nothing. The answer is the same in both cases.
+Starts a login flow. The code is mailed only when the email has an enabled account and the password is right.
+Otherwise nothing is mailed, and the code of that flow never works. The answer is the same in all cases.
+
+Response: no body. Sets the cookie `__Host-login_flow` with the flow id, for 10 minutes.
 
 Limits:
 
-- The code is valid for 10 minutes.
-- A new request replaces the previous login code for that email.
-- Requests per client: No limit.
+- 10 requests in 30 minutes per client address + email.
+- The code is valid for 10 minutes, see [Codes and flows](#codes-and-flows).
 
 | Status | Meaning |
 |---|---|
-| 202 | Accepted, no body |
-| 400 | A field is missing, blank or outside its limits |
+| 202 | Accepted, no body. The same for a right password, a wrong password, a disabled account and an email without an account |
+| 400 | A field is missing, blank or outside its limits; or the body is not valid JSON |
+| 429 | Limit reached. Header `Retry-After: 1800` |
+| 500 | Redis, the database or the mail server cannot be reached |
 
 ### POST /api/auth/email/login_finish
 
-Request:
+Request, with the cookie `__Host-login_flow` of `login_start`:
 
 ```json
 { "email": "user@example.com", "code": "K4Z9QA" }
@@ -118,19 +267,152 @@ Request:
 
 | Field | Type | Required | Constraints |
 |---|---|---|---|
-| `email` | string | Yes | Valid email address, not blank, at most 255 characters |
-| `code` | string | Yes | Exactly 6 characters, not blank; the format check does not look at which characters; small letters count as capital ones |
+| `email` | string | Yes | Valid email address, not blank, at most 255 characters; must be the email of `login_start` |
+| `code` | string | Yes | 6 to 9 characters, not blank; the format check does not look at which characters; small letters count as capital ones |
+| `__Host-login_flow` (cookie) | string | Yes | The flow id: 32 characters of `0`–`9` and `a`–`f` |
 
-Not done yet: the code is not checked and nobody is signed in.
+Signs the user in: starts a session and answers its first token.
+
+Response: no body. Sets the cookie `__Host-token` with the token, for 24 hours. Removes the cookie
+`__Host-login_flow`. An error answer keeps the flow cookie.
+
+Limits:
+
+- 10 requests in 30 minutes per client address + email.
+- 5 tries per flow, see [Codes and flows](#codes-and-flows).
+- The session lasts 30 days, see [Token](#token).
 
 | Status | Meaning |
 |---|---|
-| 200 | No body, for any code |
-| 400 | A field is missing, blank or outside its limits |
+| 200 | Signed in, no body |
+| 400 | A field is missing, blank or outside its limits; or the body is not valid JSON |
+| 400 | `Code is invalid or expired.`: wrong code, expired flow, flow used up, missing or wrong flow cookie, another email than in `login_start`, a wrong password in `login_start`, no account, or a disabled account. The answer is the same for all of them, so it does not reveal whether an account exists |
+| 429 | Limit reached. Header `Retry-After: 1800` |
+| 500 | Redis or the database cannot be reached |
+
+### GET /api/auth/me
+
+Request: no body and no parameters. The token, in the cookie or in the `Authorization` header.
+
+Response:
+
+```json
+{ "id": "0b9f3c1e-6d0a-4c58-9a51-2f6f0f1f7a10", "email": "user@example.com" }
+```
+
+| Field | Type | Constraints |
+|---|---|---|
+| `id` | string | The id of the user, a UUID. Never missing or `null` |
+| `email` | string | The email of the account, lowercased, at most 255 characters. Never missing or `null` |
+
+A request signed in by the cookie can also get a new `__Host-token` cookie, see [Token](#token).
+
+Limits:
+
+- Own limit: No limit. The user limit (25 per minute) and the global limit apply.
+
+| Status | Meaning |
+|---|---|
+| 200 | The user |
+| 401 | No working token. Header `WWW-Authenticate: Bearer` |
+| 401 | The account was removed while the request was served. This one has no `WWW-Authenticate` header |
+| 429 | User or global limit reached. Header `Retry-After: 60` |
+| 500 | Redis or the database cannot be reached |
+
+### POST /api/auth/refresh_with_bearer
+
+For clients that send the token in the `Authorization` header.
+
+Request: no body. Header `Authorization: Bearer <token>`.
+
+Response:
+
+```json
+{ "access_token": "<new token>", "token_type": "Bearer", "expires_in": 86400 }
+```
+
+| Field | Type | Constraints |
+|---|---|---|
+| `access_token` | string | The new token: exactly 128 characters of `A`–`Z`, `a`–`z`, `0`–`9`, `_` and `-` |
+| `token_type` | string | Always `Bearer` |
+| `expires_in` | number | Seconds the new token works: 86400, or less when the session ends earlier; at least 1 |
+
+The new token belongs to the same session. The session does not get longer. The sent token works 30 seconds more,
+or less if it had less left. No cookie holds the new token.
+
+Limits:
+
+- A token can be replaced once. It can be replaced at any time, not only near its end.
+- Own limit: No limit. The user limit (25 per minute) and the global limit apply. A refused request replaces nothing.
+
+| Status | Meaning |
+|---|---|
+| 200 | The new token |
+| 400 | `Send the token in the Authorization header.`: the request was signed in by the cookie |
+| 401 | No working token. Header `WWW-Authenticate: Bearer` |
+| 403 | Signed in by the cookie without the `X-XSRF-TOKEN` header |
+| 409 | `Token was already replaced or its session is over.` |
+| 429 | User or global limit reached. Header `Retry-After: 60` |
+| 500 | Redis or the database cannot be reached |
+
+### POST /api/auth/logout
+
+Request: no body. The token, in the cookie or in the `Authorization` header. With the cookie, also the
+`X-XSRF-TOKEN` header.
+
+Ends the session of the sent token, on this device only. No token of that session works any more, also the ones it
+replaced. Other sessions of the user stay.
+
+Response: no body. A request signed in by the cookie gets the `__Host-token` cookie removed. A request signed in by
+the header gets no cookie change.
+
+Limits:
+
+- 25 requests in 1 minute per client address + user, shared with `logout_all`.
+- Not counted for the user limit. A request over the logout limit ends no session.
+
+| Status | Meaning |
+|---|---|
+| 204 | Session ended, no body |
+| 401 | No working token. Header `WWW-Authenticate: Bearer` |
+| 403 | Signed in by the cookie without the `X-XSRF-TOKEN` header; the session stays |
+| 429 | Logout limit reached, with `Limit reached.`; or global limit reached. Header `Retry-After: 60` |
+| 500 | Redis or the database cannot be reached |
+
+### POST /api/auth/logout_all
+
+Request: no body. The token, in the cookie or in the `Authorization` header. With the cookie, also the
+`X-XSRF-TOKEN` header.
+
+Ends every session of the user, on all devices, at once. No token of the user works any more.
+
+Response: no body. A request signed in by the cookie gets the `__Host-token` cookie removed. Other devices keep
+their cookie, but its token does not work.
+
+Limits:
+
+- 25 requests in 1 minute per client address + user, shared with `logout`.
+- Not counted for the user limit. A request over the logout limit ends no session.
+
+| Status | Meaning |
+|---|---|
+| 204 | All sessions ended, no body |
+| 401 | No working token. Header `WWW-Authenticate: Bearer` |
+| 403 | Signed in by the cookie without the `X-XSRF-TOKEN` header; the sessions stay |
+| 429 | Logout limit reached, with `Limit reached.`; or global limit reached. Header `Retry-After: 60` |
+| 500 | Redis or the database cannot be reached |
 
 ### GET /api/actuator/health
+
+Request: no body and no parameters.
+
+Limits:
+
+- Own limit: No limit. The global limit applies. A request with a working token also counts for the user limit.
 
 | Status | Meaning |
 |---|---|
 | 200 | `{"status":"UP"}` |
-| 503 | `{"status":"DOWN"}`: a required service (e.g. the database) is not reachable |
+| 429 | Global limit reached. Header `Retry-After: 60` |
+| 500 | Redis cannot be reached: the request could not be counted |
+| 503 | `{"status":"DOWN"}`: a required service (e.g. the database) is not reachable. The mail server is not checked |

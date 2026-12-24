@@ -30,7 +30,8 @@ Short working rules for this project. Details: [AI_USAGE.md](AI_USAGE.md), [docs
 ## Docs
 
 - `README.md` has a Mermaid architecture diagram; update it with every architecture change.
-- `docs/API.md` lists only endpoints that exist, every field with its exact limits. Update it only when asked.
+- `docs/API.md` lists only endpoints that exist, every field with its exact limits. Update it with every change to an
+  endpoint, a field, a limit or a status code.
 
 ## Git and CI
 

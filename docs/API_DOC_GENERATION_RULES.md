@@ -5,7 +5,7 @@ Rules for writing or updating [API.md](API.md), for AI and people.
 ## Scope
 
 - List only endpoints that exist in the code. No planned ones.
-- Update `API.md` only when the project owner asks for it.
+- Update `API.md` with every change to an endpoint, a field, a limit or a status code.
 - Keep the "AI generated" note at the top.
 
 ## Constraints
