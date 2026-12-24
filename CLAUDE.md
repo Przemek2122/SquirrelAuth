@@ -36,7 +36,3 @@ Short working rules for this project. Details: [AI_USAGE.md](AI_USAGE.md), [docs
 
 - Commit only when asked; push only when asked. No AI or co-author lines in commits.
 - GitHub Actions are pinned to full commit hashes with a `# vX.Y.Z` comment.
-
-## Tests
-
-- After every change run `./gradlew build --rerun-tasks` (needs Docker) and report how long it took.
