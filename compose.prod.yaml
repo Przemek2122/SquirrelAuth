@@ -83,7 +83,7 @@ services:
           touch 19/upgraded-from-18
         fi
 
-  # Redis keeps rate-limit counters and sign-in flows; saved to the redis-data volume so they survive restarts
+  # Redis keeps tokens of signed-in users, rate-limit counters and sign-in flows; saved to the redis-data volume so they survive restarts
   redis:
     logging: *logging
     image: 'redis:8.6'

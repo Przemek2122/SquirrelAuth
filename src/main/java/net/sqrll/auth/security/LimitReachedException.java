@@ -17,6 +17,6 @@ public class LimitReachedException extends ResponseStatusException {
 
     @Override
     public HttpHeaders getHeaders() {
-        return headers;
+        return HttpHeaders.readOnlyHttpHeaders(headers);
     }
 }

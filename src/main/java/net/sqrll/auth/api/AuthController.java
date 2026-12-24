@@ -7,13 +7,22 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import net.sqrll.auth.signin.AuthCodeStore;
+import net.sqrll.auth.security.TokenAuthenticationFilter;
+import net.sqrll.auth.security.TokenCookie;
 import net.sqrll.auth.signin.AuthService;
+import net.sqrll.auth.signin.TokenStore;
+import net.sqrll.auth.signin.TokenStore.Token;
+import net.sqrll.auth.user.AppUser;
+import net.sqrll.auth.user.UserRepository;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/auth")
@@ -23,9 +32,13 @@ public class AuthController {
     private static final String LOGIN_FLOW = "__Host-login_flow";
 
     private final AuthService signInService;
+    private final TokenStore tokens;
+    private final UserRepository users;
 
-    public AuthController(AuthService signInService) {
+    public AuthController(AuthService signInService, TokenStore tokens, UserRepository users) {
         this.signInService = signInService;
+        this.tokens = tokens;
+        this.users = users;
     }
 
     /** Start registering - mail only */
@@ -51,13 +64,43 @@ public class AuthController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public void finishEmailLogin(@Valid @RequestBody LoginStartRequest request, HttpServletRequest httpRequest,
                                  HttpServletResponse httpResponse) {
-        String flow = signInService.login(httpRequest.getRemoteAddr(), request.email());
+        String flow = signInService.login(httpRequest.getRemoteAddr(), request.email(), request.password());
         setFlowCookie(httpResponse, LOGIN_FLOW, flow, AuthCodeStore.FLOW_LIFETIME);
     }
 
+    /** Verify mail code, then sign the user in: the token comes back in a cookie */
     @PostMapping("/email/login_finish")
-    public void verifyEmailLogin(@Valid @RequestBody LoginFinishRequest request, HttpServletRequest httpRequest) {
-        signInService.verify_login(httpRequest.getRemoteAddr(), request.email(), request.code());
+    public void verifyEmailLogin(@Valid @RequestBody LoginFinishRequest request,
+                                 @CookieValue(name = LOGIN_FLOW, required = false) String flow,
+                                 HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
+        Token token = signInService.verify_login(httpRequest.getRemoteAddr(), flow, request.email(), request.code());
+        TokenCookie.set(httpResponse, token);
+        setFlowCookie(httpResponse, LOGIN_FLOW, "", Duration.ZERO);
+    }
+
+    /** The signed-in user */
+    @GetMapping("/me")
+    public MeResponse me(@AuthenticationPrincipal UUID userId) {
+        return users.findById(userId)
+                .filter(AppUser::isEnabled)
+                .map(user -> new MeResponse(user.getId(), user.getEmail()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+    }
+
+    /**
+     * For clients that send the token in the Authorization header: a new token; the sent one works a short time more.
+     * Only for the header: answering a cookie would hand the token to the scripts of a page.
+     */
+    @PostMapping("/refresh_with_bearer")
+    public TokenResponse refreshWithBearer(HttpServletRequest httpRequest) {
+        String sent = TokenAuthenticationFilter.bearerToken(httpRequest);
+        if (sent == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Send the token in the Authorization header.");
+        }
+
+        Token token = tokens.replace(sent)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Token was already replaced or its session is over."));
+        return new TokenResponse(token.value(), "Bearer", token.lifetime().toSeconds());
     }
 
     private static void setFlowCookie(HttpServletResponse response, String name, String flow, Duration lifetime) {
@@ -74,6 +117,8 @@ public class AuthController {
     public record RegisterStartRequest(@NotBlank @Email @Size(max = 255) String email) { }
     public record RegisterFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code, @NotBlank @Size(min = 6, max = 255) String password, @NotBlank @Size(min = 6, max = 255) String password_repeat) { }
     public record LoginStartRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 255) String password) { }
+    public record MeResponse(UUID id, String email) { }
+    public record TokenResponse(String access_token, String token_type, long expires_in) { }
     public record LoginFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code) { }
 
 }

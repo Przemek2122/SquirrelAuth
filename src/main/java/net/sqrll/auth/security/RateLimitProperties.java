@@ -16,7 +16,8 @@ public record RateLimitProperties(
         @Valid @NotNull Limit register,
         @Valid @NotNull Limit register_verify,
         @Valid @NotNull Limit login,
-        @Valid @NotNull Limit login_verify
+        @Valid @NotNull Limit login_verify,
+        @Valid @NotNull Limit user
 )
 {
     public record Limit(@Positive int limit, @NotNull @DurationMin(seconds = 1) Duration window) {}

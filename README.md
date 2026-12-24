@@ -23,16 +23,17 @@ Current status:
 | `User` entity and database migration | Done |
 | Sign-up by email: a code is mailed, the code and a password make the account | Done |
 | Sign-in codes: tied to the browser that asked (flow cookie), 5 tries, longer codes after many wrong tries | Done |
-| Rate limits: per client address on every request, per client address and email on each sign-in endpoint | Done |
-| Integration tests: sign-up, codes, rate limits, client address behind a proxy, Redis and database outages | Done for the parts above |
-| Login: `login_start` mails a code | In progress: `login_finish` checks nothing and signs nobody in; the password is not compared |
-| Opaque tokens in Redis, `/me` | Planned |
+| Rate limits: per client address on every request, per client address and email on each sign-in endpoint, per signed-in user | Done |
+| Login: `login_start` checks the password and mails a code, `login_finish` checks the code and signs the user in | Done |
+| Opaque tokens in Redis: in a cookie or the `Authorization` header, replaced before they end, `/auth/me` | Done |
+| CSRF protection: a request that changes something and is signed in by the cookie needs the `X-XSRF-TOKEN` header | Done |
+| Integration tests: sign-up, login, tokens, codes, rate limits, client address behind a proxy, Redis and database outages | Done for the parts above |
 | Optional 2FA | Planned |
 | Logout, revocation, password reset | Planned |
 | Google and Microsoft login (OIDC) | Planned |
 | Introspection for other services, SQRLL integration | Planned |
 | PASETO `v4.public` (optional) | Planned |
-| `docs/API.md` | Behind the code: no flow cookie, old rules for codes |
+| `docs/API.md` | Behind the code: no flow cookie, old rules for codes, no tokens, no CSRF header |
 
 ## Architecture
 

@@ -5,18 +5,28 @@ import net.sqrll.auth.security.RateLimitProperties;
 import net.sqrll.auth.security.RateLimiter;
 import net.sqrll.auth.signin.AuthCodeStore.Flow;
 import net.sqrll.auth.signin.AuthCodeStore.Purpose;
+import net.sqrll.auth.signin.TokenStore.Token;
 import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Optional;
+
 @Service
 public class AuthService {
+    // No request has an empty email, so the code of a flow stored with it is never right
+    private static final String NO_EMAIL = "";
+
     private final UserRepository users;
     private final JavaMailSender mailSender;
     private final String from;
@@ -24,10 +34,12 @@ public class AuthService {
     private final AuthCodeStore codeStore;
     private final RateLimiter rateLimiter;
     private final RateLimitProperties limits;
+    private final AuthenticationProvider passwords;
+    private final TokenStore tokens;
 
     public AuthService(UserRepository users, JavaMailSender mailSender,
                        @Value("${app.mail.from}") String from, AuthCodeStore codeStore, PasswordEncoder encoder, RateLimiter rateLimiter,
-                       RateLimitProperties limits) {
+                       RateLimitProperties limits, AuthenticationProvider passwords, TokenStore tokens) {
         this.users = users;
         this.mailSender = mailSender;
         this.from = from;
@@ -35,6 +47,8 @@ public class AuthService {
         this.encoder = encoder;
         this.rateLimiter = rateLimiter;
         this.limits = limits;
+        this.passwords = passwords;
+        this.tokens = tokens;
     }
 
     /** Returns the id of the started flow. */
@@ -95,8 +109,8 @@ public class AuthService {
         users.save(new AppUser(normalizedMail, encoder.encode(password)));
     }
 
-    /** Returns the id of the started flow. */
-    public String login(String clientAddress, String email) {
+    /** Returns the id of the started flow. The code is mailed only when the password is the one of the account. */
+    public String login(String clientAddress, String email, String password) {
         String normalizedMail = AppUser.normalizeEmail(email);
 
         if (rateLimiter.countAndCheckLoginIsLimitReached(clientAddress, normalizedMail))
@@ -104,11 +118,11 @@ public class AuthService {
             throw new LimitReachedException(limits.login().window());
         }
 
-        boolean mailExists = users.existsByEmail(normalizedMail);
-        // Started for every email, so timing and Redis errors do not show the account exists
-        Flow flow = codeStore.startFlow(Purpose.LOGIN, normalizedMail);
+        boolean passwordRight = isPasswordOfAccount(normalizedMail, password);
+        // Started for every request, so the flow cookie and Redis errors do not show whether the password was right
+        Flow flow = codeStore.startFlow(Purpose.LOGIN, passwordRight ? normalizedMail : NO_EMAIL);
 
-        if (mailExists) {
+        if (passwordRight) {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(from);
             message.setTo(normalizedMail);
@@ -125,7 +139,8 @@ public class AuthService {
         return flow.id();
     }
 
-    public void verify_login(String clientAddress, String email, String code) {
+    /** Signs the user in: returns the token of a new session. */
+    public Token verify_login(String clientAddress, String flowId, String email, String code) {
         String normalizedMail = AppUser.normalizeEmail(email);
 
         if (rateLimiter.countAndCheckLoginVerifyIsLimitReached(clientAddress, normalizedMail))
@@ -133,7 +148,26 @@ public class AuthService {
             throw new LimitReachedException(limits.login_verify().window());
         }
 
-        // TODO: check the code and sign the user in; nothing is checked yet
+        Optional<AppUser> user = users.findByEmail(normalizedMail).filter(AppUser::isEnabled);
+        // Checked for every email, so timing and Redis errors do not show the account exists
+        boolean codeValid = codeStore.verifyCode(Purpose.LOGIN, flowId, normalizedMail, code) && user.isPresent();
+        if (!codeValid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
+        }
+
+        return tokens.create(user.get().getId());
+    }
+
+    private boolean isPasswordOfAccount(String email, String password) {
+        try {
+            passwords.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(email, password));
+            return true;
+        } catch (BadCredentialsException e) {
+            return false;
+        } catch (AuthenticationException e) {
+            // Only its cause is kept: Spring Security answers 401 to any error that holds one of its own
+            throw new IllegalStateException("The password could not be checked.", e.getCause());
+        }
     }
 
 }

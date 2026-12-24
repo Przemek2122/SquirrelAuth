@@ -24,6 +24,7 @@ Short working rules for this project. Details: [AI_USAGE.md](AI_USAGE.md), [docs
 - Many instances run at once: shared state goes in Redis, never in memory.
 - Every endpoint has a rate limit.
 - Rate limits count per client address plus item (e.g. address + email), never per item alone.
+  Exception: the limit of a signed-in user counts per user alone; only a request with a working token raises it.
 - If Redis is unreachable, rate-limited requests fail instead of passing uncounted.
 
 ## Docs

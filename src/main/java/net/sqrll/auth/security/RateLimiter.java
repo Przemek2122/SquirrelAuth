@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.UUID;
 
 @Component
 public class RateLimiter {
@@ -52,6 +53,12 @@ public class RateLimiter {
         return countAndCheckIsLimitReached(key("loginVerify", clientAddress, email), limits.login_verify());
     }
 
+    // Per user alone: only a request with a working token is counted, so nobody else can use up the limit
+    public boolean countAndCheckUserIsLimitReached(UUID userId)
+    {
+        return countAndCheckIsLimitReached("user:" + userId, limits.user());
+    }
+
     private boolean countAndCheckIsLimitReached(String key, RateLimitProperties.Limit limitProperties)
     {
         Long count = redis.opsForValue().increment(key);
@@ -62,14 +69,13 @@ public class RateLimiter {
 
     private static String key(String limit, String clientAddress, String email)
     {
-        return limit + ":" + client(clientAddress) + ":" + shortenMail(email);
+        return limit + ":" + client(clientAddress) + ":" + sha256Hex(email);
     }
 
-    // Fixed length: a long email must not make a long key
-    public static String shortenMail(String email)
+    public static String sha256Hex(String text)
     {
         try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(email.getBytes(StandardCharsets.UTF_8));
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(hash);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);

@@ -123,7 +123,7 @@ public class AuthCodeStore {
     }
 
     private static String wrongTriesKey(String email) {
-        return "wrong-tries:" + RateLimiter.shortenMail(email);
+        return "wrong-tries:" + RateLimiter.sha256Hex(email);
     }
 
     private static String triesKey(String key) {
