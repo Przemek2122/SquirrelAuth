@@ -24,6 +24,7 @@ services:
       SPRING_DATASOURCE_USERNAME: '${POSTGRES_USER:-auth}'
       SPRING_DATASOURCE_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}'
       SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: '${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}'
       SPRING_MAIL_HOST: '${MAIL_HOST:?set MAIL_HOST in .env}'
       SPRING_MAIL_PORT: '${MAIL_PORT:-587}'
       SPRING_MAIL_USERNAME: '${MAIL_USERNAME:?set MAIL_USERNAME in .env}'
@@ -89,7 +90,11 @@ services:
     image: 'redis:8.6'
     restart: unless-stopped
     # noeviction: a full Redis refuses writes, so limits fail closed and no count of code tries is dropped
-    command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '${REDIS_MAXMEMORY:-256mb}', '--maxmemory-policy', 'noeviction']
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '${REDIS_MAXMEMORY:-256mb}', '--maxmemory-policy', 'noeviction',
+              '--requirepass', '${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}']
+    environment:
+      # redis-cli of the health check reads the password from here
+      REDISCLI_AUTH: '${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}'
     volumes: ['redis-data:/data']
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']

@@ -115,4 +115,5 @@ docker compose -f compose.prod.yaml logs -f auth
 - The API listens on `127.0.0.1:8080`; put a proxy with HTTPS in front of it (it serves everything under `/api`).
 - PostgreSQL and Redis data live in the Docker volumes `auth-postgres-data` and `auth-redis-data`, so they survive
   restarts and updates. `docker compose down -v` deletes them.
-- Keep `.env` only on the server; it holds the database password and the SMTP key.
+- PostgreSQL and Redis have no port open outside Docker: only the auth server reaches them. Both need a password.
+- Keep `.env` only on the server; it holds the database and Redis passwords and the SMTP key.
