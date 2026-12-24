@@ -107,3 +107,13 @@ code { font-family: var(--mono); font-size: .9em; color: var(--code); background
 dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; margin: 1.25rem 0; padding: 1rem; border: 1px solid var(--border); border-radius: .5rem; }
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
+
+/* DEBUG INFO (debug.js): a menu entry that opens a panel under the menu */
+nav button { margin: 0; padding: .3rem .9rem; border: 0; border-radius: .35rem; background: none; color: var(--muted); font: inherit; font-weight: 400; cursor: pointer; }
+nav button:hover { color: var(--text); background: var(--panel-2); filter: none; }
+nav button[aria-expanded="true"] { color: var(--bg); background: var(--code); }
+#debug-info { margin: -1rem auto 2rem; padding: .75rem 1rem; background: var(--panel); border: 1px solid var(--border); border-radius: .5rem; font-size: .85rem; }
+#debug-info ul { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 0; padding: 0; list-style: none; }
+#debug-info li { color: var(--muted); }
+#debug-info strong { display: block; color: var(--text); font-weight: 600; }
+#debug-info code { display: block; margin: .2rem 0; font-size: .75rem; overflow-wrap: anywhere; user-select: all; }

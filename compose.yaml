@@ -45,6 +45,20 @@ services:
     ports:
       # Only this computer can connect; the port on it is picked by Docker
       - '127.0.0.1::6379'
+  # Optional: the database in the browser at http://localhost:8081 (the pages' DEBUG INFO links to it).
+  # Not started by bootRun or "up"; start it with: docker compose --profile debug up -d adminer
+  # Not stopped by them either; stop it with: docker compose --profile debug down
+  adminer:
+    image: 'adminer:6.3.2'
+    profiles: ['debug']
+    environment:
+      - 'ADMINER_DEFAULT_SERVER=postgres'
+    ports:
+      # Only this computer can open it
+      - '127.0.0.1:8081:8080'
+    labels:
+      # Not a service of the application: Spring Boot's Docker Compose support leaves it alone
+      - 'org.springframework.boot.ignore=true'
   mailpit:
     image: 'axllent/mailpit:v1.35.1'
     ports:
