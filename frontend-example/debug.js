@@ -13,9 +13,8 @@
   const list = document.createElement("ul");
   list.append(
     row("Mails", link("Mailpit", "http://localhost:8025")),
-    // Adminer is optional (profile "debug"), so the link works only after the command below it
-    row("Database", link("Adminer", "http://localhost:8081/?pgsql=postgres&username=myuser&db=mydatabase"),
-      hint("docker compose --profile debug up -d adminer"), "Password: secret"),
+    // pgweb is optional (profile "debug"), so the link works only after the command below it
+    row("Database", link("pgweb", "http://localhost:8081"), hint("docker compose --profile debug up -d pgweb")),
     row("Redis", hint("docker compose exec redis redis-cli")),
   );
   const panel = document.createElement("aside");
