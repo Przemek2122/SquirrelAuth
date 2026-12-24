@@ -33,9 +33,13 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: 'true'
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: 'true'
       APP_MAIL_FROM: '${MAIL_FROM:?set MAIL_FROM in .env}'
-      APP_SET_PASSWORD_URL: '${SET_PASSWORD_URL:?set SET_PASSWORD_URL in .env}'
+      APP_MAIL_FRONTEND_URL: '${FRONTEND_URL:?set FRONTEND_URL in .env}'
+      # Own mail texts: see MAIL_TEMPLATES in .env.example
+      APP_MAIL_TEMPLATES: '${MAIL_TEMPLATES:-classpath:/mail/}'
       APP_CORS_ALLOWED_ORIGINS: '${CORS_ALLOWED_ORIGINS:-}'
       SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES: '${TRUSTED_PROXIES:?set TRUSTED_PROXIES in .env}'
+    # Own mail texts (see MAIL_TEMPLATES in .env.example):
+    #volumes: ['./mail:/mail:ro']
 
   # Data is kept in the postgres-data volume, so it survives restarts, image updates and "down" (not "down -v").
   # After a Postgres major update, postgres-upgrade moves the data to the new version first (see there).

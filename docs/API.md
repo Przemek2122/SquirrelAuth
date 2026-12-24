@@ -36,6 +36,7 @@ Every `email` is checked as it was sent. Then the server removes spaces at both 
 `register_start` and `login_start` each start a flow. A flow has an id and a code.
 
 - The id goes to the client in a cookie. The code goes to the mailbox. The matching `_finish` request needs both.
+- The mail texts are files (`app.mail.templates`). The built-in ones contain the address of the frontend (`app.mail.frontend-url`). A mail with a code gives the code and a link to the frontend that ends in `#code=<code>`: the part after `#` is not sent to a server, and the page only fills the code field with it.
 - The id is 32 characters of `0`–`9` and `a`–`f`.
 - The code is 6 characters of capital letters `A`–`Z` and digits `0`–`9`.
 - A flow is valid for 10 minutes.

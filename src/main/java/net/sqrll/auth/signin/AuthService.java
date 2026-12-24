@@ -5,12 +5,11 @@ import net.sqrll.auth.security.RateLimitProperties;
 import net.sqrll.auth.security.RateLimiter;
 import net.sqrll.auth.signin.AuthCodeStore.Flow;
 import net.sqrll.auth.signin.AuthCodeStore.Purpose;
+import net.sqrll.auth.signin.MailTexts.Mail;
 import net.sqrll.auth.signin.TokenStore.Token;
 import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -30,7 +29,7 @@ public class AuthService {
 
     private final UserRepository users;
     private final JavaMailSender mailSender;
-    private final String from;
+    private final MailTexts mailTexts;
     private final PasswordEncoder encoder;
     private final AuthCodeStore codeStore;
     private final RateLimiter rateLimiter;
@@ -38,12 +37,12 @@ public class AuthService {
     private final AuthenticationProvider passwords;
     private final TokenStore tokens;
 
-    public AuthService(UserRepository users, JavaMailSender mailSender,
-                       @Value("${app.mail.from}") String from, AuthCodeStore codeStore, PasswordEncoder encoder, RateLimiter rateLimiter,
+    public AuthService(UserRepository users, JavaMailSender mailSender, MailTexts mailTexts,
+                       AuthCodeStore codeStore, PasswordEncoder encoder, RateLimiter rateLimiter,
                        RateLimitProperties limits, AuthenticationProvider passwords, TokenStore tokens) {
         this.users = users;
         this.mailSender = mailSender;
-        this.from = from;
+        this.mailTexts = mailTexts;
         this.codeStore = codeStore;
         this.encoder = encoder;
         this.rateLimiter = rateLimiter;
@@ -65,24 +64,10 @@ public class AuthService {
         // Started for every email, so timing and Redis errors do not show the account exists
         Flow flow = codeStore.startFlow(Purpose.REGISTER, normalizedMail);
 
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(from);
-        message.setTo(normalizedMail);
-        message.setSubject("Create account");
-
         if (mailExists) {
-            message.setText("Account already exists for this email. If you forgot your password, please use the password reset feature.");
-
-            mailSender.send(message);
+            mailSender.send(mailTexts.message(Mail.REGISTER_ACCOUNT_EXISTS, normalizedMail));
         } else {
-            message.setText("Your code: " + flow.code() + "\n\n" + """
-                Enter it to complete your registration.
-                The code is valid for 10 minutes.
-        
-                If this wasn't you, ignore this email.
-                """);
-
-            mailSender.send(message);
+            mailSender.send(mailTexts.message(Mail.REGISTER_CODE, normalizedMail, flow.code()));
         }
 
         return flow.id();
@@ -124,17 +109,7 @@ public class AuthService {
         Flow flow = codeStore.startFlow(Purpose.LOGIN, passwordRight ? normalizedMail : NO_EMAIL);
 
         if (passwordRight) {
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(from);
-            message.setTo(normalizedMail);
-            message.setSubject("Login");
-            message.setText("Your code: " + flow.code() + "\n\n" + """
-                Enter it to complete your login.
-                The code is valid for 10 minutes.
-        
-                If this wasn't you, ignore this email.
-                """);
-            mailSender.send(message);
+            mailSender.send(mailTexts.message(Mail.LOGIN_CODE, normalizedMail, flow.code()));
         }
 
         return flow.id();

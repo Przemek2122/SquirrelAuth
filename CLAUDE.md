@@ -26,6 +26,8 @@ Short working rules for this project. Details: [AI_USAGE.md](AI_USAGE.md), [docs
 - Rate limits count per client address plus item (e.g. address + email), never per item alone.
   Exception: the limit of a signed-in user counts per user alone; only a request with a working token raises it.
 - If Redis is unreachable, rate-limited requests fail instead of passing uncounted.
+- Every mail is a text file in `src/main/resources/mail`, never text in code. A new mail gets its file there, an entry
+  in `MailTexts.Mail` and a line in the list in `.env.example`.
 
 ## Docs
 

@@ -48,7 +48,7 @@ flowchart LR
     Proxy -->|/api| Auth[Auth server, Spring Boot]
     Auth -->|users| Postgres[(PostgreSQL)]
     Auth -->|tokens, sign-in flows, rate limits| Redis[(Redis)]
-    Auth -->|sign-up and reset mails| SMTP[SMTP]
+    Auth -->|sign-up and login mails| SMTP[SMTP]
     Auth -->|OIDC| Providers[Google, Microsoft]
 ```
 

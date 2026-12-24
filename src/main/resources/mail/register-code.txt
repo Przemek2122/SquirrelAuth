@@ -1,0 +1,11 @@
+Create account
+
+Click the link below to continue:
+{frontend-url}/register.html#code={code}
+
+Or copy the following code to continue:
+Your code: '{code}'.
+
+The code is valid for 10 minutes.
+
+If this wasn't you, ignore this email.

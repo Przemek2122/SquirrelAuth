@@ -1,0 +1,5 @@
+Create account
+
+Account already exists for this email. If you forgot your password, please use the password reset feature.
+
+{frontend-url}
