@@ -21,6 +21,9 @@ repositories {
     mavenCentral()
 }
 
+// Newer than the Tomcat of this Spring Boot: fixes CVE-2026-118028. Remove once Spring Boot brings 11.0.29 or newer
+ext['tomcat.version'] = '11.0.29'
+
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
@@ -77,10 +80,24 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
-// On GitHub Actions, links the published image to its repository (Paketo reads BP_OCI_SOURCE)
 tasks.named('bootBuildImage') {
+    // The builder's Java buildpacks, listed to leave one out and to take one newer than the builder has:
+    // - no ca-certificates: its start-up helper only adds extra certificate authorities, which this service has none of,
+    //   and no release of it is built with a fixed Go yet
+    // - jvm-vendors 1.3.1: the first with a fixed golang.org/x/net
+    buildpacks = [
+            // 1.3.1
+            'docker://docker.io/paketobuildpacks/jvm-vendors@sha256:30eb87025e55790ac1a626ba4ebe3055b607d76b0eb3a23353e30357393ae9ff',
+            'urn:cnb:builder:paketo-buildpacks/syft',
+            'urn:cnb:builder:paketo-buildpacks/executable-jar',
+            'urn:cnb:builder:paketo-buildpacks/dist-zip',
+            'urn:cnb:builder:paketo-buildpacks/spring-boot',
+    ]
+    // On GitHub Actions, links the published image to its repository. Only there: image-labels stops a build
+    // that gives it nothing to write
     def repository = System.getenv('GITHUB_REPOSITORY')
     if (repository) {
         environment.put('BP_OCI_SOURCE', "https://github.com/${repository}")
+        buildpacks.add('urn:cnb:builder:paketo-buildpacks/image-labels')
     }
 }

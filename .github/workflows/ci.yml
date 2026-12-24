@@ -114,6 +114,8 @@ jobs:
       # high or critical vulnerability with a fix available, or a high or critical secret, stops the push.
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          # The action's default is older (0.70.0). Remove once the action brings 0.77.0 or newer
+          version: v0.77.0
           image-ref: ${{ steps.build.outputs.image }}:${{ github.sha }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
