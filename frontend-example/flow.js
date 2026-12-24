@@ -25,6 +25,23 @@ function send(form, onOk) {
   });
 }
 
+// The email of the started step, kept so the link in the mail can open the code form in a new tab.
+// Named by the request, not the address: one page can have two addresses (/ and /index.html)
+const STARTED = `started:${start.dataset.path}`;
+// As long as a code is valid
+const STARTED_FOR = 10 * 60 * 1000;
+
+function startedEmail() {
+  try {
+    const { email, at } = JSON.parse(localStorage.getItem(STARTED));
+    if (Date.now() - at < STARTED_FOR) return email;
+  } catch {
+    // Nothing kept, or not in this format
+  }
+  localStorage.removeItem(STARTED);
+  return null;
+}
+
 function showStep(shown, hidden) {
   hidden.reset();
   show(hidden.querySelector("[role=status]"), true, "");
@@ -34,13 +51,19 @@ function showStep(shown, hidden) {
 }
 
 // The same next step for every email: the API doesn't say whether the email has an account
-send(start, fields => {
+function showFinish(email) {
   showStep(finish, start);
-  finish.email.value = fields.email;
-  document.getElementById("sent-to").textContent = fields.email;
+  finish.email.value = email;
+  document.getElementById("sent-to").textContent = email;
+}
+
+send(start, fields => {
+  localStorage.setItem(STARTED, JSON.stringify({ email: fields.email, at: Date.now() }));
+  showFinish(fields.email);
 });
 
 send(finish, () => {
+  localStorage.removeItem(STARTED);
   if (finish.dataset.next) {
     // Replaced, so Back does not return to a step with a used code
     location.replace(finish.dataset.next);
@@ -55,6 +78,20 @@ send(finish, () => {
 
 back.addEventListener("click", () => {
   const email = finish.email.value;
+  localStorage.removeItem(STARTED);
   showStep(start, finish);
   start.email.value = email;
 });
+
+// The link in the mail: ...#code=ABC123. Only fills the field; the user still sends the form
+const linked = new URLSearchParams(location.hash.slice(1)).get("code");
+if (linked) {
+  // Taken out of the address, so the code is not left in the history or copied with the link
+  history.replaceState(null, "", location.href.split("#")[0]);
+  const email = startedEmail();
+  // Another browser than the one that started has neither the email nor the step's cookie: it starts again
+  if (email) {
+    showFinish(email);
+    finish.code.value = linked;
+  }
+}
