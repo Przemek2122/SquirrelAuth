@@ -7,6 +7,8 @@ import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,6 +35,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -62,12 +65,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "app.rate-limit.user.limit=" + LoginTest.USER_LIMIT,
         "app.rate-limit.user.window=" + LoginTest.USER_WINDOW + "s",
+        "app.rate-limit.logout.limit=" + LoginTest.LOGOUT_LIMIT,
 })
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class LoginTest {
     // Above the number of requests of any other test, so only the limit tests reach it
     static final int USER_LIMIT = 8;
+    static final int LOGOUT_LIMIT = 3;
     static final int USER_WINDOW = 90;
 
     private static final String PASSWORD = "correct-horse-battery";
@@ -753,9 +758,239 @@ class LoginTest {
         loginStartWith("csrf-ended@example.com", new Cookie(TOKEN, "not-a-token")).andExpect(status().isAccepted());
     }
 
+    @Test
+    void logoutEndsTheSessionAndRemovesTheCookie() throws Exception {
+        Cookie token = signIn("logout@example.com");
+
+        logout("logout", token)
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().value(TOKEN, ""))
+                .andExpect(cookie().maxAge(TOKEN, 0));
+
+        me(token).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void logoutEndsTheOlderTokensOfTheSessionToo() throws Exception {
+        Cookie token = signIn("logout-replaced@example.com");
+        endSoon(token.getValue());
+        Cookie replacement = me(token).andReturn().getResponse().getCookie(TOKEN);
+
+        logout("logout", replacement).andExpect(status().isNoContent());
+
+        me(token).andExpect(status().isUnauthorized());
+        me(replacement).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void logoutLeavesTheOtherSessionsOfTheUser() throws Exception {
+        Cookie first = signIn("logout-one@example.com");
+        Cookie second = signIn("logout-one@example.com");
+
+        logout("logout", second).andExpect(status().isNoContent());
+
+        me(first).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"logout", "logout_all"})
+    void logoutSignedInByTheCookieNeedsTheCsrfHeader(String path) throws Exception {
+        Cookie token = signIn("logout-csrf@example.com");
+
+        mockMvc.perform(post("/api/auth/" + path).contextPath("/api").cookie(token, csrf)).andExpect(status().isForbidden());
+
+        me(token).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"logout", "logout_all"})
+    void logoutWithTheHeaderEndsTheSession(String path) throws Exception {
+        String token = signIn("logout-header@example.com").getValue();
+
+        mockMvc.perform(post("/api/auth/" + path).contextPath("/api").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isNoContent());
+
+        meWithHeader(token).andExpect(status().isUnauthorized());
+    }
+
+    // Or someone with a copied token could use up the limit and keep the owner from logging out
+    @ParameterizedTest
+    @ValueSource(strings = {"logout", "logout_all"})
+    void userOverTheLimitCanStillLogOut(String path) throws Exception {
+        Cookie token = signIn("limit-then-" + path + "@example.com");
+        reachLimit(token);
+        me(token).andExpect(status().isTooManyRequests());
+
+        logout(path, token).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void logoutIsCountedApartFromTheOtherRequestsOfTheUser() throws Exception {
+        Cookie token = signIn("logout-counted@example.com");
+        UUID user = account("logout-counted@example.com").getId();
+
+        logout("logout", token).andExpect(status().isNoContent());
+
+        assertThat(redis.keys("user:*")).isEmpty();
+        assertThat(redis.keys("logout:*")).singleElement().asString().endsWith(":" + user);
+    }
+
+    // Or someone with a copied token could fill the limit of logout and stay signed in
+    @Test
+    void refusedLogoutRequestsAreNotCountedAsLogout() throws Exception {
+        Cookie token = signIn("logout-refused@example.com");
+        for (int request = 0; request <= LOGOUT_LIMIT; request++) {
+            mockMvc.perform(get("/api/auth/logout_all").contextPath("/api").cookie(token)).andExpect(status().isMethodNotAllowed());
+            mockMvc.perform(post("/api/auth/logout_all").contextPath("/api").cookie(token, csrf)).andExpect(status().isForbidden());
+        }
+
+        assertThat(redis.keys("logout:*")).isEmpty();
+        logout("logout_all", token).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void logoutHasItsOwnLimit() throws Exception {
+        List<Cookie> sessions = new ArrayList<>();
+        for (int session = 0; session <= LOGOUT_LIMIT; session++) {
+            sessions.add(signIn("logout-limit@example.com"));
+        }
+        for (int request = 0; request < LOGOUT_LIMIT; request++) {
+            logout("logout", sessions.get(request)).andExpect(status().isNoContent());
+        }
+
+        logout("logout", sessions.getLast())
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "60"));
+
+        me(sessions.getLast()).andExpect(status().isOk());
+    }
+
+    // Many logouts sent at once with a copied token fill only the limit of the address they come from
+    @Test
+    void logoutLimitOfOneAddressDoesNotStopAnother() throws Exception {
+        List<Cookie> sessions = new ArrayList<>();
+        for (int session = 0; session <= LOGOUT_LIMIT; session++) {
+            sessions.add(signIn("logout-address@example.com"));
+        }
+        for (int request = 0; request < LOGOUT_LIMIT; request++) {
+            logout("logout", sessions.get(request)).andExpect(status().isNoContent());
+        }
+        logout("logout_all", sessions.getLast()).andExpect(status().isTooManyRequests());
+
+        mockMvc.perform(post("/api/auth/logout_all").contextPath("/api").with(from("203.0.113.77"))
+                        .cookie(sessions.getLast(), csrf).header(CSRF_HEADER, csrf.getValue()))
+                .andExpect(status().isNoContent());
+    }
+
+    // The cookie may be of another session, which stays signed in
+    @ParameterizedTest
+    @ValueSource(strings = {"logout", "logout_all"})
+    void logoutWithTheHeaderLeavesTheCookieOfAnotherSession(String path) throws Exception {
+        String ended = signIn("logout-header-first@example.com").getValue();
+        Cookie kept = signIn("logout-header-second@example.com");
+
+        mockMvc.perform(post("/api/auth/" + path).contextPath("/api").cookie(kept)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ended))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().doesNotExist(TOKEN));
+
+        meWithHeader(ended).andExpect(status().isUnauthorized());
+        me(kept).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"logout", "logout_all"})
+    void logoutWithoutAWorkingTokenIsRefused(String path) throws Exception {
+        mockMvc.perform(post("/api/auth/" + path).contextPath("/api")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void logoutAllEndsEverySessionOfTheUserAndOfNobodyElse() throws Exception {
+        Cookie first = signIn("logout-all@example.com");
+        Cookie second = signIn("logout-all@example.com");
+        Cookie other = signIn("logout-all-other@example.com");
+
+        logout("logout_all", second)
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().maxAge(TOKEN, 0));
+
+        me(first).andExpect(status().isUnauthorized());
+        me(second).andExpect(status().isUnauthorized());
+        me(other).andExpect(status().isOk());
+    }
+
+    @Test
+    void userSignsInAgainAfterLogoutAll() throws Exception {
+        logout("logout_all", signIn("logout-all-again@example.com")).andExpect(status().isNoContent());
+
+        me(signIn("logout-all-again@example.com")).andExpect(status().isOk());
+    }
+
+    // Not only /auth/me: the token itself stops working, so it cannot be replaced either
+    @Test
+    void tokenOfADisabledAccountSignsNoRequestIn() throws Exception {
+        Cookie token = signIn("disabled-with-token@example.com");
+
+        disable("disabled-with-token@example.com");
+
+        me(token).andExpect(status().isUnauthorized());
+        refresh(token.getValue()).andExpect(status().isUnauthorized());
+        assertThat(redis.keys("user:*")).isEmpty();
+    }
+
+    @Test
+    void accountEnabledAgainDoesNotGetItsSessionsBack() throws Exception {
+        Cookie token = signIn("enabled-again@example.com");
+
+        disable("enabled-again@example.com");
+        assertThat(database.update("UPDATE users SET enabled = TRUE WHERE email = ?", "enabled-again@example.com")).isEqualTo(1);
+
+        me(token).andExpect(status().isUnauthorized());
+        me(signIn("enabled-again@example.com")).andExpect(status().isOk());
+    }
+
+    @Test
+    void tokenOfARemovedAccountSignsNoRequestIn() throws Exception {
+        Cookie token = signIn("removed-with-token@example.com");
+
+        assertThat(database.update("DELETE FROM users WHERE email = ?", "removed-with-token@example.com")).isEqualTo(1);
+
+        refresh(token.getValue()).andExpect(status().isUnauthorized());
+        assertThat(redis.keys("user:*")).isEmpty();
+    }
+
+    // The filter gives a new cookie first; the removal must be the one the browser keeps
+    @Test
+    void logoutWithAnEndingCookieStillRemovesIt() throws Exception {
+        Cookie token = signIn("logout-ending@example.com");
+        endSoon(token.getValue());
+
+        List<String> cookies = logout("logout", token).andExpect(status().isNoContent())
+                .andReturn().getResponse().getHeaders(HttpHeaders.SET_COOKIE).stream()
+                .filter(header -> header.startsWith(TOKEN + "=")).toList();
+
+        assertThat(cookies).hasSize(2);
+        assertThat(cookies.getLast()).startsWith(TOKEN + "=;").contains("Max-Age=0");
+        String replacement = cookies.getFirst().substring(TOKEN.length() + 1, cookies.getFirst().indexOf(';'));
+        meWithHeader(replacement).andExpect(status().isUnauthorized());
+    }
+
+    // Only a copy of the cookie is still in use then, so the session ends for whoever holds the new one too
+    @Test
+    void cookieUsedAfterItsExtraTimeEndsTheSession() throws Exception {
+        Cookie token = signIn("copied@example.com");
+        endSoon(token.getValue());
+        Cookie replacement = me(token).andReturn().getResponse().getCookie(TOKEN);
+        TokenStoreTest.endExtraTime(redis, token.getValue());
+
+        me(token).andExpect(status().isUnauthorized());
+
+        me(replacement).andExpect(status().isUnauthorized());
+    }
+
     // Spring's own logout would answer here, remove the CSRF cookie and leave the token working
     @Test
-    void thereIsNoLogoutEndpointYet() throws Exception {
+    void springsOwnLogoutIsOff() throws Exception {
         Cookie token = signIn("no-logout@example.com");
 
         mockMvc.perform(post("/api/logout").contextPath("/api").cookie(token, csrf).header(CSRF_HEADER, csrf.getValue()))
@@ -842,6 +1077,10 @@ class LoginTest {
             request.cookie(flow);
         }
         return mockMvc.perform(request);
+    }
+
+    private ResultActions logout(String path, Cookie token) throws Exception {
+        return mockMvc.perform(post("/api/auth/" + path).contextPath("/api").cookie(token, csrf).header(CSRF_HEADER, csrf.getValue()));
     }
 
     private ResultActions me(Cookie token) throws Exception {

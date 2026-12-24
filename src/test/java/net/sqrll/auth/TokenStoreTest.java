@@ -59,7 +59,7 @@ class TokenStoreTest {
 
     @Test
     void tokenHas128UrlSafeCharactersByDefault() {
-        Token token = tokens.create(USER);
+        Token token = tokens.create(USER, 0);
 
         assertThat(token.value()).matches("[A-Za-z0-9_-]{128}");
         assertThat(token.lifetime()).isEqualTo(Duration.ofHours(24));
@@ -70,7 +70,7 @@ class TokenStoreTest {
     void tokenHasTheSetLength(int length) {
         TokenStore store = new TokenStore(redis, withLength(length));
 
-        Token token = store.create(USER);
+        Token token = store.create(USER, 0);
 
         assertThat(token.value()).matches("[A-Za-z0-9_-]{" + length + "}");
         assertThat(store.find(token.value())).map(Session::userId).contains(USER);
@@ -78,35 +78,38 @@ class TokenStoreTest {
 
     @Test
     void everyTokenIsDifferent() {
-        assertThat(tokens.create(USER).value()).isNotEqualTo(tokens.create(USER).value());
+        assertThat(tokens.create(USER, 0).value()).isNotEqualTo(tokens.create(USER, 0).value());
     }
 
     // A copy of Redis must not sign anybody in
     @Test
     void redisHoldsOnlyAHashOfTheToken() {
-        Token token = tokens.create(USER);
+        Token token = tokens.create(USER, 0);
 
-        assertThat(redis.keys("*")).containsExactly(keyOf(token.value()));
-        assertThat(redis.opsForValue().get(keyOf(token.value()))).doesNotContain(token.value()).startsWith(USER + " ");
+        assertThat(redis.keys("*")).containsExactlyInAnyOrder(keyOf(token.value()), sessionKeyOf(token.value()));
+        for (String key : redis.keys("*")) {
+            // Not the start of the token either: it names the session
+            assertThat(key + " " + redis.opsForValue().get(key)).doesNotContain(token.value().substring(0, 22));
+        }
     }
 
     @Test
     void tokenExpiresAfterItsLifetime() {
-        Token token = tokens.create(USER);
+        Token token = tokens.create(USER, 0);
 
         assertThat(redis.getExpire(keyOf(token.value()))).isBetween(LIFETIME - 60, LIFETIME);
     }
 
     @Test
     void newTokenFindsItsUserAndIsNotEnding() {
-        Token token = tokens.create(USER);
+        Token token = tokens.create(USER, 0);
 
-        assertThat(tokens.find(token.value())).contains(new Session(USER, false));
+        assertThat(find(token.value())).contains(new Found(USER, false));
     }
 
     @Test
     void valueThatIsNotAStoredTokenFindsNobody() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
         String otherLastCharacter = token.endsWith("A") ? "B" : "A";
 
         assertThat(tokens.find(null)).isEmpty();
@@ -119,7 +122,7 @@ class TokenStoreTest {
 
     @Test
     void removedTokenFindsNobody() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
 
         redis.delete(keyOf(token));
 
@@ -129,7 +132,7 @@ class TokenStoreTest {
 
     @Test
     void expiredTokenFindsNobody() throws Exception {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
 
         redis.expire(keyOf(token), Duration.ofMillis(100));
         Thread.sleep(400);
@@ -139,41 +142,41 @@ class TokenStoreTest {
 
     @Test
     void tokenIsEndingOnlyWithLessThanHalfOfItsLifetimeLeft() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
 
         leave(redis, token, LIFETIME / 2 + 60);
-        assertThat(tokens.find(token)).contains(new Session(USER, false));
+        assertThat(find(token)).contains(new Found(USER, false));
 
         leave(redis, token, LIFETIME / 2 - 60);
-        assertThat(tokens.find(token)).contains(new Session(USER, true));
+        assertThat(find(token)).contains(new Found(USER, true));
     }
 
     @Test
     void replacingGivesANewTokenOfTheSameUser() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
 
         Token replacement = tokens.replace(token).orElseThrow();
 
         assertThat(replacement.value()).matches("[A-Za-z0-9_-]{128}").isNotEqualTo(token);
         assertThat(replacement.lifetime()).isEqualTo(Duration.ofHours(24));
-        assertThat(tokens.find(replacement.value())).contains(new Session(USER, false));
+        assertThat(find(replacement.value())).contains(new Found(USER, false));
         assertThat(redis.getExpire(keyOf(replacement.value()))).isBetween(LIFETIME - 60, LIFETIME);
     }
 
     // Requests sent before the new token arrived still carry the old one
     @Test
     void replacedTokenWorksForThirtySecondsMore() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
 
         assertThat(tokens.replace(token)).isPresent();
 
-        assertThat(tokens.find(token)).contains(new Session(USER, false));
+        assertThat(find(token)).contains(new Found(USER, false));
         assertThat(redis.getExpire(keyOf(token))).isBetween(REPLACED_LIFETIME - 5, REPLACED_LIFETIME);
     }
 
     @Test
     void replacedTokenWithLessTimeLeftIsNotExtended() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
         leave(redis, token, 10);
 
         assertThat(tokens.replace(token)).isPresent();
@@ -184,7 +187,7 @@ class TokenStoreTest {
     // Or the replaced token would be stored without an end
     @Test
     void tokenWithNoTimeLeftInRedisIsNotReplaced() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
         redis.persist(keyOf(token));
         String stored = redis.opsForValue().get(keyOf(token));
 
@@ -194,14 +197,112 @@ class TokenStoreTest {
         assertThat(redis.opsForValue().get(keyOf(token))).isEqualTo(stored);
     }
 
+    @Test
+    void endingTheSessionEndsAllItsTokens() {
+        String token = tokens.create(USER, 0).value();
+        String replacement = tokens.replace(token).orElseThrow().value();
+
+        tokens.endSession(replacement);
+
+        assertThat(tokens.find(token)).isEmpty();
+        assertThat(tokens.find(replacement)).isEmpty();
+        assertThat(tokens.replace(replacement)).isEmpty();
+    }
+
+    @Test
+    void endingASessionLeavesTheOtherSessionsOfTheUser() {
+        String token = tokens.create(USER, 0).value();
+        String other = tokens.create(USER, 0).value();
+
+        tokens.endSession(token);
+
+        assertThat(find(other)).contains(new Found(USER, false));
+    }
+
+    @Test
+    void valueThatIsNotATokenEndsNoSession() {
+        String token = tokens.create(USER, 0).value();
+
+        tokens.endSession(null);
+        tokens.endSession("");
+        tokens.endSession(token.substring(1));
+
+        assertThat(find(token)).contains(new Found(USER, false));
+    }
+
+    @Test
+    void sessionKeepsTheGenerationItWasMadeUnder() {
+        String token = tokens.create(USER, 7).value();
+        String replacement = tokens.replace(token).orElseThrow().value();
+
+        assertThat(tokens.find(token)).map(Session::generation).contains(7);
+        assertThat(tokens.find(replacement)).map(Session::generation).contains(7);
+    }
+
+    // Only a copy of the token is still in use then: its owner got the new one long ago
+    @Test
+    void replacedTokenUsedAfterItsExtraTimeEndsTheSession() {
+        String token = tokens.create(USER, 0).value();
+        String replacement = tokens.replace(token).orElseThrow().value();
+        endExtraTime(redis, token);
+
+        assertThat(tokens.find(token)).isEmpty();
+
+        assertThat(tokens.find(replacement)).isEmpty();
+        assertThat(redis.keys("session:*")).isEmpty();
+    }
+
+    @Test
+    void markOfATokenReplacedInItsLastSecondsStaysAFullTokenLifetime() {
+        String token = tokens.create(USER, 0).value();
+        leave(redis, token, 20);
+
+        assertThat(tokens.replace(token)).isPresent();
+
+        assertThat(redis.getExpire(keyOf(token).replace("token:", "replaced-token:"))).isBetween(LIFETIME - 60, LIFETIME);
+    }
+
+    // A token that ended on its own, or was never given, is no sign of a copy
+    @Test
+    void unknownTokenOfASessionDoesNotEndIt() {
+        String token = tokens.create(USER, 0).value();
+        String neverGiven = token.substring(0, 127) + (token.endsWith("A") ? "B" : "A");
+        String other = tokens.create(USER, 0).value();
+        String replacement = tokens.replace(token).orElseThrow().value();
+        redis.delete(keyOf(other));
+
+        assertThat(tokens.find(neverGiven)).isEmpty();
+        assertThat(tokens.find(other)).isEmpty();
+
+        assertThat(find(replacement)).contains(new Found(USER, false));
+    }
+
+    @Test
+    void tokenOfARemovedSessionFindsNobody() {
+        String token = tokens.create(USER, 0).value();
+
+        redis.delete(sessionKeyOf(token));
+
+        assertThat(tokens.find(token)).isEmpty();
+        assertThat(tokens.replace(token)).isEmpty();
+        assertThat(redis.keys("token:*")).containsExactly(keyOf(token));
+    }
+
+    @Test
+    void sessionExpiresAfterTheSessionLifetime() {
+        String token = tokens.create(USER, 0).value();
+
+        assertThat(redis.getExpire(sessionKeyOf(token))).isBetween(SESSION_LIFETIME - 60, SESSION_LIFETIME);
+    }
+
     // Or an old token would be worth a new one for ever
     @Test
     void replacedTokenIsNotReplacedAgain() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
         leave(redis, token, LIFETIME / 2 - 60);
         assertThat(tokens.replace(token)).isPresent();
 
-        assertThat(tokens.find(token)).contains(new Session(USER, false));
+        assertThat(find(token)).contains(new Found(USER, false));
         assertThat(tokens.replace(token)).isEmpty();
         assertThat(redis.keys("token:*")).hasSize(2);
         assertThat(redis.getExpire(keyOf(token))).isLessThanOrEqualTo(REPLACED_LIFETIME);
@@ -209,7 +310,7 @@ class TokenStoreTest {
 
     @Test
     void tokenReplacedAtOnceByManyRequestsGivesOneNewToken() throws Exception {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
         int requests = 16;
         var start = new CountDownLatch(1);
         Callable<Optional<Token>> replace = () -> {
@@ -235,18 +336,19 @@ class TokenStoreTest {
 
     @Test
     void replacementKeepsTheStartOfTheSession() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
         long start = Instant.now().getEpochSecond() - Duration.ofDays(3).toSeconds();
         startSessionAt(token, start);
 
         Token replacement = tokens.replace(token).orElseThrow();
 
-        assertThat(redis.opsForValue().get(keyOf(replacement.value()))).startsWith(USER + " " + start + " ");
+        assertThat(sessionKeyOf(replacement.value())).isEqualTo(sessionKeyOf(token));
+        assertThat(redis.opsForValue().get(sessionKeyOf(token))).isEqualTo(USER + " " + start + " 0");
     }
 
     @Test
     void tokenNearTheEndOfTheSessionWorksOnlyUntilThen() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
         startSessionAt(token, Instant.now().getEpochSecond() - SESSION_LIFETIME + 3600);
 
         Token replacement = tokens.replace(token).orElseThrow();
@@ -258,37 +360,37 @@ class TokenStoreTest {
     // A new token would end with the session, at the same time as this one
     @Test
     void tokenThatLastsUntilTheEndOfTheSessionIsNotEnding() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
         startSessionAt(token, Instant.now().getEpochSecond() - SESSION_LIFETIME + 3600);
         Token last = tokens.replace(token).orElseThrow();
 
-        assertThat(tokens.find(last.value())).contains(new Session(USER, false));
+        assertThat(find(last.value())).contains(new Found(USER, false));
 
         // Clocks that round differently, or differ by some seconds, must not make it ending
         leave(redis, last.value(), last.lifetime().toSeconds() - 3);
-        assertThat(tokens.find(last.value())).contains(new Session(USER, false));
+        assertThat(find(last.value())).contains(new Found(USER, false));
 
         leave(redis, last.value(), last.lifetime().toSeconds() - 2 * REPLACED_LIFETIME);
-        assertThat(tokens.find(last.value())).contains(new Session(USER, true));
+        assertThat(find(last.value())).contains(new Found(USER, true));
     }
 
     @Test
     void tokenEndingBeforeTheSessionIsEndingNearTheEndOfTheSessionToo() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
         startSessionAt(token, Instant.now().getEpochSecond() - SESSION_LIFETIME + 3600);
         leave(redis, token, 600);
 
-        assertThat(tokens.find(token)).contains(new Session(USER, true));
+        assertThat(find(token)).contains(new Found(USER, true));
     }
 
     @Test
     void tokenIsNotReplacedAfterTheEndOfTheSession() {
-        String token = tokens.create(USER).value();
+        String token = tokens.create(USER, 0).value();
         startSessionAt(token, Instant.now().getEpochSecond() - SESSION_LIFETIME - 60);
         String stored = redis.opsForValue().get(keyOf(token));
 
         assertThat(tokens.replace(token)).isEmpty();
-        assertThat(tokens.find(token)).contains(new Session(USER, false));
+        assertThat(find(token)).contains(new Found(USER, false));
         assertThat(redis.keys("token:*")).containsExactly(keyOf(token));
         assertThat(redis.opsForValue().get(keyOf(token))).isEqualTo(stored);
     }
@@ -325,9 +427,9 @@ class TokenStoreTest {
         startSessionAt(redis, token, start);
     }
 
-    // Keeps the time the token has left
+    // Keeps the time the session has left
     static void startSessionAt(StringRedisTemplate redis, String token, long start) {
-        String key = keyOf(token);
+        String key = sessionKeyOf(token);
         String[] stored = Objects.requireNonNull(redis.opsForValue().get(key)).split(" ");
         stored[1] = String.valueOf(start);
         redis.opsForValue().set(key, String.join(" ", stored), spec -> spec.keepTtl());
@@ -335,16 +437,32 @@ class TokenStoreTest {
 
     // As if the token had only this many seconds left
     static void leave(StringRedisTemplate redis, String token, long seconds) {
-        String key = keyOf(token);
-        String[] stored = Objects.requireNonNull(redis.opsForValue().get(key)).split(" ");
-        stored[2] = String.valueOf(Instant.now().getEpochSecond() + seconds);
-        redis.opsForValue().set(key, String.join(" ", stored), Duration.ofSeconds(seconds));
+        redis.opsForValue().set(keyOf(token), String.valueOf(Instant.now().getEpochSecond() + seconds), Duration.ofSeconds(seconds));
+    }
+
+    // As if the extra time of a replaced token were over: Redis has removed it and kept only its mark
+    static void endExtraTime(StringRedisTemplate redis, String token) {
+        redis.delete(keyOf(token));
+    }
+
+    private record Found(UUID userId, boolean ending) { }
+
+    private Optional<Found> find(String token) {
+        return tokens.find(token).map(session -> new Found(session.userId(), session.ending()));
+    }
+
+    static String sessionKeyOf(String token) {
+        return "session:" + sha256(token.substring(0, 22));
     }
 
     static String keyOf(String token) {
+        return "token:" + sha256(token);
+    }
+
+    private static String sha256(String text) {
         try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
-            return "token:" + HexFormat.of().formatHex(hash);
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
