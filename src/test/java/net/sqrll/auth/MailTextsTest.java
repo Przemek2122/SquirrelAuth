@@ -129,5 +129,8 @@ class MailTextsTest {
         Files.writeString(folder.resolve("register-code.txt"), "Create account\n\nYour code: {code}\n");
         Files.writeString(folder.resolve("register-account-exists.txt"), "Create account\n\nAccount exists\n");
         Files.writeString(folder.resolve("login-code.txt"), "Login\n\nYour code: {code}\n");
+        Files.writeString(folder.resolve("reset-code.txt"), "Reset password\n\nYour code: {code}\n");
+        Files.writeString(folder.resolve("reset-no-account.txt"), "Reset password\n\nNo account\n");
+        Files.writeString(folder.resolve("reset-done.txt"), "Password changed\n\nChanged\n");
     }
 }

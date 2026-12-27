@@ -373,6 +373,39 @@ class AuthCodeStoreTest {
     }
 
     @Test
+    void flowOfAnotherSessionGenerationIsRejected() {
+        Flow flow = codes.startFlow(LOGIN, "owner@example.com", 3);
+
+        assertThat(codes.verifyCode(LOGIN, flow.id(), "owner@example.com", 4, flow.code())).isFalse();
+        assertThat(codes.verifyCode(LOGIN, flow.id(), "owner@example.com", flow.code())).isFalse();
+        assertThat(codes.verifyCode(LOGIN, flow.id(), "owner@example.com", 3, flow.code())).isTrue();
+    }
+
+    // A quoted name may hold a space, and the stored flow is split at spaces
+    @Test
+    void emailWithASpaceWorks() {
+        String email = "\"a b\"@example.com";
+        Flow flow = codes.startFlow(LOGIN, email, 2);
+
+        assertThat(codes.verifyCode(LOGIN, flow.id(), email, 2, flow.code())).isTrue();
+    }
+
+    // As stored by a version before flows had a generation: must be refused, not break the request
+    @Test
+    void flowStoredWithoutAGenerationIsRejected() {
+        Flow flow = codes.startFlow(LOGIN, "owner@example.com");
+        String key = "flow:login:" + flow.id();
+        String stored = redis.opsForValue().get(key);
+        String[] parts = stored.split(" ", 3);
+        redis.opsForValue().set(key, parts[0] + " " + parts[2], AuthCodeStore.FLOW_LIFETIME);
+
+        assertThat(codes.verifyCode(LOGIN, flow.id(), "owner@example.com", flow.code())).isFalse();
+        // Read as no flow: no try is counted and it is left to expire
+        assertThat(redis.opsForValue().get(key + ":tries")).isEqualTo("0");
+        assertThat(redis.hasKey(key)).isTrue();
+    }
+
+    @Test
     void flowOfOnePurposeCannotFinishTheOther() {
         Flow login = codes.startFlow(LOGIN, EMAIL);
 

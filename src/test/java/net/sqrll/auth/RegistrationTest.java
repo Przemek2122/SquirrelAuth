@@ -50,7 +50,7 @@ class RegistrationTest {
     static final String REGISTER_FLOW = "__Host-register_flow";
     static final String LOGIN_FLOW = "__Host-login_flow";
     // 256 characters in a valid form: one over the limit, so only the length limit rejects it
-    private static final String LONG_EMAIL = "a".repeat(64) + "@" + ("b".repeat(59) + ".").repeat(3) + "example.com";
+    static final String LONG_EMAIL = "a".repeat(64) + "@" + ("b".repeat(59) + ".").repeat(3) + "example.com";
 
     @Value("${app.mail.frontend-url}")
     String frontendUrl;
@@ -319,29 +319,33 @@ class RegistrationTest {
         expectInvalid(finish(LONG_EMAIL, "000000", PASSWORD, PASSWORD), "email", "Size");
         expectInvalid(finish("limits@example.com", "00000", PASSWORD, PASSWORD), "code", "Size");
         expectInvalid(finish("limits@example.com", "0000000000", PASSWORD, PASSWORD), "code", "Size");
-        expectInvalid(finish("limits@example.com", "000000", "12345", PASSWORD), "password", "Size");
-        expectInvalid(finish("limits@example.com", "000000", tooLong, PASSWORD), "password", "Size");
-        expectInvalid(finish("limits@example.com", "000000", PASSWORD, "12345"), "password_repeat", "Size");
-        expectInvalid(finish("limits@example.com", "000000", PASSWORD, tooLong), "password_repeat", "Size");
+        expectInvalid(finish("limits@example.com", "000000", "1234567", PASSWORD), "password", "Password");
+        expectInvalid(finish("limits@example.com", "000000", tooLong, PASSWORD), "password", "Password");
+        expectInvalid(finish("limits@example.com", "000000", PASSWORD, "1234567"), "password_repeat", "Password");
+        expectInvalid(finish("limits@example.com", "000000", PASSWORD, tooLong), "password_repeat", "Password");
         for (String field : List.of("email", "code", "password", "password_repeat")) {
             expectInvalid(finishWithout(field), field, "NotBlank");
         }
     }
 
     private ResultActions finishWithout(String missing) throws Exception {
-        var fields = new HashMap<>(Map.of(
-                "email", "limits@example.com", "code", "000000", "password", PASSWORD, "password_repeat", PASSWORD));
-        fields.remove(missing);
-        String body = fields.entrySet().stream()
-                .map(field -> "\"%s\": \"%s\"".formatted(field.getKey(), field.getValue()))
-                .collect(Collectors.joining(", ", "{", "}"));
         return mockMvc.perform(post("/api/auth/email/register_finish").contextPath("/api")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(body));
+                .content(finishBodyWithout(missing, PASSWORD)));
+    }
+
+    /** The body of a `_finish` request that sets a password, with one field left out. */
+    static String finishBodyWithout(String missing, String password) {
+        var fields = new HashMap<>(Map.of(
+                "email", "limits@example.com", "code", "000000", "password", password, "password_repeat", password));
+        fields.remove(missing);
+        return fields.entrySet().stream()
+                .map(field -> "\"%s\": \"%s\"".formatted(field.getKey(), field.getValue()))
+                .collect(Collectors.joining(", ", "{", "}"));
     }
 
     // Names the field and the rule, so a 400 from the service or from another rule does not count
-    private static void expectInvalid(ResultActions result, String field, String rule) throws Exception {
+    static void expectInvalid(ResultActions result, String field, String rule) throws Exception {
         result.andExpect(status().isBadRequest()).andExpect(answer -> {
             assertThat(answer.getResolvedException()).isInstanceOf(MethodArgumentNotValidException.class);
             var errors = ((MethodArgumentNotValidException) answer.getResolvedException()).getFieldErrors();

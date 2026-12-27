@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
@@ -32,6 +33,8 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import org.springframework.web.bind.MethodArgumentNotValidException;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -39,8 +42,11 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -50,8 +56,11 @@ import static net.sqrll.auth.TokenStoreTest.keyOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -88,7 +97,7 @@ class LoginTest {
     String frontendUrl;
     @Autowired
     MockMvc mockMvc;
-    @Autowired
+    @MockitoSpyBean
     UserRepository users;
     @Autowired
     PasswordEncoder encoder;
@@ -117,7 +126,7 @@ class LoginTest {
             Flow flow = (Flow) invocation.callRealMethod();
             lastFlow.set(flow);
             return flow;
-        }).when(codes).startFlow(any(), any());
+        }).when(codes).startFlow(any(), any(), anyInt());
     }
 
     @Test
@@ -162,6 +171,25 @@ class LoginTest {
         Cookie flow = loginStart("Letter-Case@Example.com", PASSWORD);
 
         loginFinish("LETTER-CASE@example.com", readMailedCode(), flow).andExpect(status().isOk());
+    }
+
+    // The only length check before the password is hashed
+    @Test
+    void loginStartRejectsAPasswordOutsideTheAllowedLength() throws Exception {
+        account("password-length@example.com");
+        int flows = redis.keys("flow:*").size();
+
+        for (String password : List.of("1234567", "x".repeat(256), "")) {
+            loginStartOf("password-length@example.com", password)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(answer -> assertThat(answer.getResolvedException())
+                            .isInstanceOf(MethodArgumentNotValidException.class));
+        }
+        assertThat(redis.keys("flow:*")).as("no flow was started").hasSize(flows);
+
+        for (String password : List.of("12345678", "x".repeat(255))) {
+            loginStartOf("password-length@example.com", password).andExpect(status().isAccepted());
+        }
     }
 
     // Any difference would show which emails have an account, or that a guessed password was right
@@ -862,6 +890,106 @@ class LoginTest {
         logout("logout_all", token).andExpect(status().isNoContent());
     }
 
+    // Disabling ends the flows for good: enabling the account again does not bring them back
+    @Test
+    void loginStartedBeforeTheAccountWasDisabledAndEnabledAgainCannotFinish() throws Exception {
+        account("pending-enabled-again@example.com");
+        Cookie pending = loginStart("pending-enabled-again@example.com", PASSWORD);
+        String pendingCode = lastFlow.get().code();
+        disable("pending-enabled-again@example.com");
+        enable("pending-enabled-again@example.com");
+        assertThat(users.findByEmail("pending-enabled-again@example.com").orElseThrow().isEnabled()).isTrue();
+
+        loginFinish("pending-enabled-again@example.com", pendingCode, pending)
+                .andExpect(status().isBadRequest())
+                .andExpect(cookie().doesNotExist(TOKEN));
+
+        Cookie flow = loginStart("pending-enabled-again@example.com", PASSWORD);
+        loginFinish("pending-enabled-again@example.com", lastFlow.get().code(), flow)
+                .andExpect(status().isOk())
+                .andExpect(cookie().exists(TOKEN));
+    }
+
+    // "Log out everywhere" is what a user does when the password may have leaked
+    @Test
+    void loginStartedBeforeLogoutAllCannotFinish() throws Exception {
+        Cookie token = signIn("pending-login@example.com");
+        Cookie pending = loginStart("pending-login@example.com", PASSWORD);
+        String pendingCode = lastFlow.get().code();
+
+        logout("logout_all", token).andExpect(status().isNoContent());
+
+        loginFinish("pending-login@example.com", pendingCode, pending)
+                .andExpect(status().isBadRequest())
+                .andExpect(cookie().doesNotExist(TOKEN));
+    }
+
+    @Test
+    void logoutAllRepeatsWhenTheAccountChangesMeanwhile() throws Exception {
+        Cookie token = signIn("logout-all-meanwhile@example.com");
+        int generation = users.findByEmail("logout-all-meanwhile@example.com").orElseThrow().getSessionGeneration();
+        beforeTheFirstSave("UPDATE users SET email = email WHERE email = ?", "logout-all-meanwhile@example.com");
+
+        logout("logout_all", token).andExpect(status().isNoContent());
+
+        verify(users, times(2)).saveAndFlush(any());
+        assertThat(users.findByEmail("logout-all-meanwhile@example.com").orElseThrow().getSessionGeneration())
+                .isEqualTo(generation + 1);
+        me(token).andExpect(status().isUnauthorized());
+    }
+
+    // As when several of them arrive at once: none fails, and the sessions are ended once
+    @Test
+    void logoutAllStopsWhenTheSessionsWereEndedMeanwhile() throws Exception {
+        Cookie token = signIn("logout-all-twice@example.com");
+        int generation = users.findByEmail("logout-all-twice@example.com").orElseThrow().getSessionGeneration();
+        beforeTheFirstSave("UPDATE users SET session_generation = session_generation + 1 WHERE email = ?",
+                "logout-all-twice@example.com");
+
+        logout("logout_all", token).andExpect(status().isNoContent());
+
+        verify(users, times(1)).saveAndFlush(any());
+        assertThat(users.findByEmail("logout-all-twice@example.com").orElseThrow().getSessionGeneration())
+                .isEqualTo(generation + 1);
+        me(token).andExpect(status().isUnauthorized());
+    }
+
+    // Every request has read the account before any of them saves it, so all but one save fail
+    @Test
+    void logoutAllSentAtOnceEndsTheSessionsOnceAndNoneFails() throws Exception {
+        Cookie token = signIn("logout-all-at-once@example.com");
+        int generation = users.findByEmail("logout-all-at-once@example.com").orElseThrow().getSessionGeneration();
+        int requests = LOGOUT_LIMIT;
+        var allHaveRead = new CyclicBarrier(requests);
+        var passedOn = mockingDetails(users).getMockCreationSettings().getDefaultAnswer();
+        var failedSaves = new AtomicInteger();
+        doAnswer(invocation -> {
+            allHaveRead.await(10, TimeUnit.SECONDS);
+            try {
+                return passedOn.answer(invocation);
+            } catch (OptimisticLockingFailureException e) {
+                failedSaves.incrementAndGet();
+                throw e;
+            }
+        }).when(users).saveAndFlush(any());
+        Callable<Integer> request = () -> logout("logout_all", token).andReturn().getResponse().getStatus();
+
+        List<Integer> answers = new ArrayList<>();
+        try (var executor = Executors.newFixedThreadPool(requests)) {
+            List<Future<Integer>> running = Stream.generate(() -> executor.submit(request)).limit(requests).toList();
+            for (Future<Integer> answer : running) {
+                answers.add(answer.get());
+            }
+        }
+
+        assertThat(answers).hasSize(requests).containsOnly(204);
+        verify(users, times(requests)).saveAndFlush(any());
+        assertThat(failedSaves).hasValue(requests - 1);
+        assertThat(users.findByEmail("logout-all-at-once@example.com").orElseThrow().getSessionGeneration())
+                .isEqualTo(generation + 1);
+        me(token).andExpect(status().isUnauthorized());
+    }
+
     @Test
     void logoutHasItsOwnLimit() throws Exception {
         List<Cookie> sessions = new ArrayList<>();
@@ -957,7 +1085,7 @@ class LoginTest {
         Cookie token = signIn("enabled-again@example.com");
 
         disable("enabled-again@example.com");
-        assertThat(database.update("UPDATE users SET enabled = TRUE WHERE email = ?", "enabled-again@example.com")).isEqualTo(1);
+        enable("enabled-again@example.com");
 
         me(token).andExpect(status().isUnauthorized());
         me(signIn("enabled-again@example.com")).andExpect(status().isOk());
@@ -1022,6 +1150,14 @@ class LoginTest {
         assertThat(redis.keys("user:*")).hasSize(1);
     }
 
+    private ResultActions loginStartOf(String email, String password) throws Exception {
+        return mockMvc.perform(post("/api/auth/email/login_start").contextPath("/api")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"email": "%s", "password": "%s"}
+                        """.formatted(email, password)));
+    }
+
     /** login_start with the right password; the rest is cookies, and header names each followed by its value. */
     private ResultActions loginStartWith(String email, Object... cookiesAndHeaders) throws Exception {
         MockHttpServletRequestBuilder request = post("/api/auth/email/login_start").contextPath("/api")
@@ -1052,6 +1188,10 @@ class LoginTest {
 
     private void disable(String email) {
         assertThat(database.update("UPDATE users SET enabled = FALSE WHERE email = ?", email)).isEqualTo(1);
+    }
+
+    private void enable(String email) {
+        assertThat(database.update("UPDATE users SET enabled = TRUE WHERE email = ?", email)).isEqualTo(1);
     }
 
     /** Makes the account if needed, signs it in and returns the token cookie. */
@@ -1091,6 +1231,15 @@ class LoginTest {
             request.cookie(flow);
         }
         return mockMvc.perform(request);
+    }
+
+    // A change of the account by plain SQL, after it was read and before it is saved
+    private void beforeTheFirstSave(String sql, String email) {
+        var passedOn = mockingDetails(users).getMockCreationSettings().getDefaultAnswer();
+        doAnswer(invocation -> {
+            database.update(sql, email);
+            return passedOn.answer(invocation);
+        }).doAnswer(passedOn).when(users).saveAndFlush(any());
     }
 
     private ResultActions logout(String path, Cookie token) throws Exception {

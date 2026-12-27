@@ -49,11 +49,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.rate-limit.register_verify.limit=" + RateLimitTest.REGISTER_VERIFY_LIMIT,
         "app.rate-limit.login.limit=" + RateLimitTest.LOGIN_LIMIT,
         "app.rate-limit.login_verify.limit=" + RateLimitTest.LOGIN_VERIFY_LIMIT,
+        "app.rate-limit.reset.limit=" + RateLimitTest.RESET_LIMIT,
+        "app.rate-limit.reset_verify.limit=" + RateLimitTest.RESET_VERIFY_LIMIT,
         "app.rate-limit.global.limit=" + RateLimitTest.GLOBAL_LIMIT,
         "app.rate-limit.register.window=" + RateLimitTest.REGISTER_WINDOW + "s",
         "app.rate-limit.register_verify.window=" + RateLimitTest.REGISTER_VERIFY_WINDOW + "s",
         "app.rate-limit.login.window=" + RateLimitTest.LOGIN_WINDOW + "s",
         "app.rate-limit.login_verify.window=" + RateLimitTest.LOGIN_VERIFY_WINDOW + "s",
+        "app.rate-limit.reset.window=" + RateLimitTest.RESET_WINDOW + "s",
+        "app.rate-limit.reset_verify.window=" + RateLimitTest.RESET_VERIFY_WINDOW + "s",
         "app.rate-limit.global.window=" + RateLimitTest.GLOBAL_WINDOW + "s",
 })
 @AutoConfigureMockMvc
@@ -63,6 +67,8 @@ class RateLimitTest {
     static final int REGISTER_VERIFY_LIMIT = 3;
     static final int LOGIN_LIMIT = 4;
     static final int LOGIN_VERIFY_LIMIT = 5;
+    static final int RESET_LIMIT = 6;
+    static final int RESET_VERIFY_LIMIT = 7;
     // Above the number of requests any endpoint test sends, so only the global tests reach it
     static final int GLOBAL_LIMIT = 20;
 
@@ -72,6 +78,8 @@ class RateLimitTest {
     static final int LOGIN_WINDOW = 180;
     static final int LOGIN_VERIFY_WINDOW = 240;
     static final int GLOBAL_WINDOW = 300;
+    static final int RESET_WINDOW = 360;
+    static final int RESET_VERIFY_WINDOW = 420;
 
     private static final String CLIENT = "203.0.113.10";
     private static final String OTHER_CLIENT = "203.0.113.20";
@@ -92,6 +100,13 @@ class RateLimitTest {
                 """),
         LOGIN_FINISH("login_finish", LOGIN_VERIFY_LIMIT, LOGIN_VERIFY_WINDOW, 400, """
                 {"email": "%s", "code": "000000"}
+                """),
+        RESET_START("reset_start", RESET_LIMIT, RESET_WINDOW, 202, """
+                {"email": "%s"}
+                """),
+        RESET_FINISH("reset_finish", RESET_VERIFY_LIMIT, RESET_VERIFY_WINDOW, 400, """
+                {"email": "%s", "code": "000000",
+                 "password": "correct-horse-battery", "password_repeat": "correct-horse-battery"}
                 """);
 
         final String path;
@@ -146,7 +161,7 @@ class RateLimitTest {
 
     // A limit only for emails without an account would show which emails have one
     @ParameterizedTest
-    @EnumSource(value = Endpoint.class, names = {"REGISTER_START", "LOGIN_START"})
+    @EnumSource(value = Endpoint.class, names = {"REGISTER_START", "LOGIN_START", "RESET_START"})
     void limitIsTheSameForAnEmailWithAnAccount(Endpoint endpoint) throws Exception {
         String email = "has-account-" + endpoint.path + "@example.com";
         // The password of every request: login_start mails a code only for the right one
@@ -176,7 +191,7 @@ class RateLimitTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = Endpoint.class, names = {"REGISTER_START", "LOGIN_START"})
+    @EnumSource(value = Endpoint.class, names = {"REGISTER_START", "LOGIN_START", "RESET_START"})
     void rejectedStartMakesNoFlow(Endpoint endpoint) throws Exception {
         reachLimit(endpoint);
         int flowKeys = redis.keys("flow:*").size();
@@ -185,7 +200,8 @@ class RateLimitTest {
         call(endpoint, CLIENT)
                 .andExpect(status().isTooManyRequests())
                 .andExpect(cookie().doesNotExist(RegistrationTest.REGISTER_FLOW))
-                .andExpect(cookie().doesNotExist(RegistrationTest.LOGIN_FLOW));
+                .andExpect(cookie().doesNotExist(RegistrationTest.LOGIN_FLOW))
+                .andExpect(cookie().doesNotExist(PasswordResetTest.RESET_FLOW));
 
         assertThat(redis.keys("flow:*")).hasSize(flowKeys);
     }
@@ -360,7 +376,8 @@ class RateLimitTest {
 
         List<Long> expiries = redis.keys("*").stream().map(redis::getExpire).toList();
         assertThat(expiries).as("seconds until each Redis key expires").allMatch(seconds -> seconds > 0);
-        for (int window : List.of(REGISTER_WINDOW, REGISTER_VERIFY_WINDOW, LOGIN_WINDOW, LOGIN_VERIFY_WINDOW, GLOBAL_WINDOW)) {
+        for (int window : List.of(REGISTER_WINDOW, REGISTER_VERIFY_WINDOW, LOGIN_WINDOW, LOGIN_VERIFY_WINDOW, RESET_WINDOW,
+                RESET_VERIFY_WINDOW, GLOBAL_WINDOW)) {
             assertThat(expiries).as("a counter that expires after %s seconds", window)
                     .anyMatch(seconds -> seconds > window - 30 && seconds <= window);
         }
