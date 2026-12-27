@@ -1,0 +1,7 @@
+Reset password
+
+A password reset was asked for this email, but it has no active account here. If you never registered, you can create one:
+
+{frontend-url}/register.html
+
+If this wasn't you, ignore this email.

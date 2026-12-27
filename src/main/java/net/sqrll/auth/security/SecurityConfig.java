@@ -2,7 +2,6 @@ package net.sqrll.auth.security;
 
 import net.sqrll.auth.signin.TokenProperties;
 import net.sqrll.auth.signin.TokenStore;
-import net.sqrll.auth.user.PasswordPolicy;
 import net.sqrll.auth.user.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -10,12 +9,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationProvider;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
@@ -93,23 +90,9 @@ public class SecurityConfig {
         return source;
     }
 
-    /**
-     * The password check of login_start. A password that sign-up would never accept can't match any account, so it is
-     * rejected before the user is looked up or anything is hashed, with the same answer as a wrong password. That
-     * depends only on the password sent, never on the email, so it reveals nothing about which accounts exist.
-     */
     @Bean
     AuthenticationProvider authenticationProvider(UserDetailsService users, PasswordEncoder passwordEncoder) {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(users) {
-            @Override
-            public Authentication authenticate(Authentication authentication) {
-                if (!(authentication.getCredentials() instanceof String password) || !PasswordPolicy.isAllowed(password)) {
-                    throw new BadCredentialsException(messages.getMessage(
-                            "AbstractUserDetailsAuthenticationProvider.badCredentials", "Bad credentials"));
-                }
-                return super.authenticate(authentication);
-            }
-        };
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(users);
         provider.setPasswordEncoder(passwordEncoder);
         return provider;
     }

@@ -17,6 +17,8 @@ public record RateLimitProperties(
         @Valid @NotNull Limit register_verify,
         @Valid @NotNull Limit login,
         @Valid @NotNull Limit login_verify,
+        @Valid @NotNull Limit reset,
+        @Valid @NotNull Limit reset_verify,
         @Valid @NotNull Limit user,
         @Valid @NotNull Limit logout
 )

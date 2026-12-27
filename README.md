@@ -27,14 +27,15 @@ Current status:
 | Login: `login_start` checks the password and mails a code, `login_finish` checks the code and signs the user in | Done |
 | Opaque tokens in Redis: in a cookie or the `Authorization` header, replaced before they end, `/auth/me` | Done |
 | CSRF protection: a request that changes something and is signed in by the cookie needs the `X-XSRF-TOKEN` header | Done |
-| Integration tests: sign-up, login, tokens, codes, rate limits, client address behind a proxy, Redis and database outages | Done for the parts above |
+| Integration tests: sign-up, login, password reset, tokens, codes, rate limits, client address behind a proxy, Redis and database outages | Done for the parts above |
+| Password reset: `reset_start` mails a code, `reset_finish` sets the new password and ends every session | Done |
 | Optional 2FA | Planned |
 | Logout and revocation: `logout` ends one session, `logout_all` all of them; a disabled account and a copied token are signed out | Done |
-| Password reset | Planned |
 | Google and Microsoft login (OIDC) | Planned |
 | Introspection for other services, SQRLL integration | Planned |
 | PASETO `v4.public` (optional) | Planned |
-| `docs/API.md` | Behind the code: no flow cookie, old rules for codes, no tokens, no CSRF header |
+| Sentry: error reporting, switched on and set up by global settings in `.env` | Planned |
+| `docs/API.md` | Kept current with the code |
 
 ## Architecture
 
@@ -48,7 +49,7 @@ flowchart LR
     Proxy -->|/api| Auth[Auth server, Spring Boot]
     Auth -->|users| Postgres[(PostgreSQL)]
     Auth -->|tokens, sign-in flows, rate limits| Redis[(Redis)]
-    Auth -->|sign-up and login mails| SMTP[SMTP]
+    Auth -->|sign-up, login and reset mails| SMTP[SMTP]
     Auth -->|OIDC| Providers[Google, Microsoft]
 ```
 

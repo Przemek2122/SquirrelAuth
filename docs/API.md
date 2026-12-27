@@ -17,6 +17,8 @@ All numbers of limits and lifetimes below are the defaults of `application.prope
 | POST | `/api/auth/email/register_finish` | None | Create the account with the code and a password |
 | POST | `/api/auth/email/login_start` | None | Check the password and send a login code by email |
 | POST | `/api/auth/email/login_finish` | None | Sign in with the code: answers the token cookie |
+| POST | `/api/auth/email/reset_start` | None | Send a password reset code by email |
+| POST | `/api/auth/email/reset_finish` | None | Set a new password with the code: ends every session |
 | GET | `/api/auth/me` | Token | The signed-in user |
 | POST | `/api/auth/refresh_with_bearer` | Token in the `Authorization` header | Replace the token by a new one |
 | POST | `/api/auth/logout` | Token | End the session of the sent token |
@@ -31,9 +33,15 @@ Every other path needs a token and answers `401` without one.
 
 Every `email` is checked as it was sent. Then the server removes spaces at both ends and lowercases it.
 
+### Password
+
+Every `password` has 8 to 255 characters (`app.password.min-length`, `app.password.max-length`; 255 is the most
+a deployment can set): the same rule for
+registration, login and password reset. Any characters are allowed.
+
 ### Codes and flows
 
-`register_start` and `login_start` each start a flow. A flow has an id and a code.
+`register_start`, `login_start` and `reset_start` each start a flow. A flow has an id and a code.
 
 - The id goes to the client in a cookie. The code goes to the mailbox. The matching `_finish` request needs both.
 - The mail texts are files (`app.mail.templates`). The built-in ones contain the address of the frontend (`app.mail.frontend-url`). A mail with a code gives the code and a link to the frontend that ends in `#code=<code>`: the part after `#` is not sent to a server, and the page only fills the code field with it.
@@ -43,12 +51,14 @@ Every `email` is checked as it was sent. Then the server removes spaces at both 
 - The right code works once.
 - A flow takes 5 tries. The fifth wrong try removes the flow.
 - The `email` of the `_finish` request must be the one of the `_start` request.
-- A registration flow cannot finish a login, and a login flow cannot finish a registration.
+- A flow finishes only its own kind of request: a login flow cannot finish a registration or a password reset, and so on.
+- A login or reset flow belongs to the sessions of its account: when they are all ended (a password reset,
+  `logout_all`, or the account is disabled), every login and reset flow started before stops working.
 - A new `_start` request does not end earlier flows. It replaces the cookie, so a browser holds only the newest one.
 - Flows open at once per email: No limit, apart from the rate limits.
 
-Longer codes: the server counts the tries of each email, from every client address, for registration and login
-together. The count ends one day after its first try, or with a right code. From 25 tries on, new codes for that
+Longer codes: the server counts the tries of each email, from every client address, for registration, login and
+password reset together. The count ends one day after its first try, or with a right code. From 25 tries on, new codes for that
 email have 9 characters. Above 25 tries, a 6-character code is not accepted any more.
 
 ### Cookies
@@ -57,6 +67,7 @@ email have 9 characters. Above 25 tries, a 6-character code is not accepted any 
 |---|---|---|---|---|
 | `__Host-register_flow` | `register_start` | Flow id | `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` | 10 minutes |
 | `__Host-login_flow` | `login_start` | Flow id | `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` | 10 minutes |
+| `__Host-reset_flow` | `reset_start` | Flow id | `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` | 10 minutes |
 | `__Host-token` | `login_finish`, and any request that replaces the token | The token | `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` | As long as the token works: 24 hours, or less at the end of the session |
 | `__Host-XSRF-TOKEN` | Any request that comes without this cookie | CSRF value | `Secure`, `SameSite=Strict`, `Path=/`; not `HttpOnly`, so the page can read it | 30 days |
 
@@ -102,7 +113,7 @@ A request needs the header `X-XSRF-TOKEN` when both are true:
 - it is signed in by a working token from the `__Host-token` cookie.
 
 So a browser that is signed in needs it for every `POST`: `logout`, `logout_all`, `refresh_with_bearer`, and also the
-four `/api/auth/email/` endpoints.
+six `/api/auth/email/` endpoints.
 
 The header value is the value of the `__Host-XSRF-TOKEN` cookie. A request without this cookie gets one in its
 response, whatever the status. The cookie is not replaced while the browser has one.
@@ -127,16 +138,18 @@ The server does not allow cookies in such requests. A request from an origin tha
 | Register verify | Client address + email | 10 | 30 minutes | `register_finish` |
 | Login | Client address + email | 10 | 30 minutes | `login_start` |
 | Login verify | Client address + email | 10 | 30 minutes | `login_finish` |
+| Reset | Client address + email | 10 | 30 minutes | `reset_start` |
+| Reset verify | Client address + email | 10 | 30 minutes | `reset_finish` |
 | Logout | Client address + user | 25 | 1 minute | `logout` and `logout_all` together |
 
 - The window starts with the first counted request. A refused request is counted too.
 - With a limit of 10, ten requests are served and the eleventh is refused.
 - An IPv6 client counts by its `/64` network. Addresses in `64:ff9b::/96` (translated IPv4) count one by one.
 - The user limit counts only requests with a working token. A request with a wrong token counts for no user.
-- The four limits per email count a request only after its fields passed the format checks.
+- The six limits per email count a request only after its fields passed the format checks.
 - The answer to a reached limit is `429` with the header `Retry-After`. Its value is the whole window in seconds,
-  not the time left: `60` for the global, user and logout limits, `1800` for the other four.
-- The `429` of the global and user limits has no `problem+json` body. The other five have one, with
+  not the time left: `60` for the global, user and logout limits, `1800` for the other six.
+- The `429` of the global and user limits has no `problem+json` body. The other seven have one, with
   `Limit reached.` in `detail`.
 - The user limit is checked before CSRF: a user over the limit gets `429` also without the `X-XSRF-TOKEN` header.
 
@@ -202,14 +215,11 @@ Request, with the cookie `__Host-register_flow` of `register_start`:
 |---|---|---|---|
 | `email` | string | Yes | Valid email address, not blank, at most 255 characters; must be the email of `register_start` |
 | `code` | string | Yes | 6 to 9 characters, not blank; the format check does not look at which characters; small letters count as capital ones |
-| `password` | string | Yes | 6 to 255 characters, not blank; any characters |
-| `password_repeat` | string | Yes | 6 to 255 characters, not blank; must equal `password` |
+| `password` | string | Yes | 8 to 255 characters, not blank; any characters |
+| `password_repeat` | string | Yes | 8 to 255 characters, not blank; must equal `password` |
 | `__Host-register_flow` (cookie) | string | Yes | The flow id: 32 characters of `0`–`9` and `a`–`f` |
 
 Creates the account when the code is the one of the flow. The new account is not signed in.
-
-A password of 6 or 7 characters is accepted here, but `login_start` never accepts a password shorter than 8
-characters. An account with such a password cannot sign in.
 
 Response: no body. Removes the cookie `__Host-register_flow`. An error answer keeps the cookie.
 
@@ -239,7 +249,7 @@ Request:
 | Field | Type | Required | Constraints |
 |---|---|---|---|
 | `email` | string | Yes | Valid email address, not blank, at most 255 characters |
-| `password` | string | Yes | 6 to 255 characters, not blank; a password shorter than 8 characters passes this check but never matches an account |
+| `password` | string | Yes | 8 to 255 characters, not blank |
 
 Starts a login flow. The code is mailed only when the email has an enabled account and the password is right.
 Otherwise nothing is mailed, and the code of that flow never works. The answer is the same in all cases.
@@ -287,7 +297,80 @@ Limits:
 |---|---|
 | 200 | Signed in, no body |
 | 400 | A field is missing, blank or outside its limits; or the body is not valid JSON |
-| 400 | `Code is invalid or expired.`: wrong code, expired flow, flow used up, missing or wrong flow cookie, another email than in `login_start`, a wrong password in `login_start`, no account, or a disabled account. The answer is the same for all of them, so it does not reveal whether an account exists |
+| 400 | `Code is invalid or expired.`: wrong code, expired flow, flow used up, missing or wrong flow cookie, another email than in `login_start`, a wrong password in `login_start`, no account, a disabled account, or the sessions of the account were ended since `login_start`. The answer is the same for all of them, so it does not reveal whether an account exists |
+| 429 | Limit reached. Header `Retry-After: 1800` |
+| 500 | Redis or the database cannot be reached |
+
+### POST /api/auth/email/reset_start
+
+Request:
+
+```json
+{ "email": "user@example.com" }
+```
+
+| Field | Type | Required | Constraints |
+|---|---|---|---|
+| `email` | string | Yes | Valid email address, not blank, at most 255 characters |
+
+Starts a password reset flow and sends an email to the address. With an enabled account: the code. Without an
+account, or with a disabled one: a note that the email has no active account, and no code. The answer is the same in
+all cases.
+
+Response: no body. Sets the cookie `__Host-reset_flow` with the flow id, for 10 minutes.
+
+Limits:
+
+- 10 requests in 30 minutes per client address + email.
+- The code is valid for 10 minutes, see [Codes and flows](#codes-and-flows).
+
+| Status | Meaning |
+|---|---|
+| 202 | Accepted, no body. The same whether the email has an account or not |
+| 400 | Missing, blank or invalid email, or longer than 255 characters; or the body is not valid JSON |
+| 429 | Limit reached. Header `Retry-After: 1800` |
+| 500 | Redis, the database or the mail server cannot be reached |
+
+### POST /api/auth/email/reset_finish
+
+Request, with the cookie `__Host-reset_flow` of `reset_start`:
+
+```json
+{
+  "email": "user@example.com",
+  "code": "K4Z9QA",
+  "password": "staple-battery-horse",
+  "password_repeat": "staple-battery-horse"
+}
+```
+
+| Field | Type | Required | Constraints |
+|---|---|---|---|
+| `email` | string | Yes | Valid email address, not blank, at most 255 characters; must be the email of `reset_start` |
+| `code` | string | Yes | 6 to 9 characters, not blank; the format check does not look at which characters; small letters count as capital ones |
+| `password` | string | Yes | 8 to 255 characters, not blank; any characters |
+| `password_repeat` | string | Yes | 8 to 255 characters, not blank; must equal `password` |
+| `__Host-reset_flow` (cookie) | string | Yes | The flow id: 32 characters of `0`–`9` and `a`–`f` |
+
+Sets the new password when the code is the one of the flow, and ends every session of the user: all their tokens stop
+working at once. Logins and other resets started before no longer finish. The user is not signed in; they log in
+with the new password. A mail tells the address that the password was changed; the reset succeeds also when that
+mail cannot be sent.
+
+Response: no body. Removes the cookie `__Host-reset_flow`. An error answer keeps the cookie.
+
+Limits:
+
+- 10 requests in 30 minutes per client address + email. A request with different passwords is counted too.
+- The passwords are compared before the code, so a request with different passwords does not use a try of the flow.
+- 5 tries per flow, see [Codes and flows](#codes-and-flows).
+
+| Status | Meaning |
+|---|---|
+| 204 | Password changed, no body |
+| 400 | A field is missing, blank or outside its limits; or the body is not valid JSON |
+| 400 | `Passwords do not match.` |
+| 400 | `Code is invalid or expired.`: wrong code, expired flow, flow used up, missing or wrong flow cookie, another email than in `reset_start`, no account, a disabled account, or the sessions of the account were ended since `reset_start`. The answer is the same for all of them, so it does not reveal whether an account exists |
 | 429 | Limit reached. Header `Retry-After: 1800` |
 | 500 | Redis or the database cannot be reached |
 

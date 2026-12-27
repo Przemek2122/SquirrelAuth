@@ -31,10 +31,29 @@ public class AuthCodeStore {
     private static final Duration TRIES_OUTLIVE_FLOW = Duration.ofMinutes(1);
     private static final ExpirationOptions ONLY_WITHOUT_EXPIRY = ExpirationOptions.builder().nx().build();
 
-    public enum Purpose { REGISTER, LOGIN }
+    public enum Purpose { REGISTER, LOGIN, RESET }
 
-    /** One try to sign in or register: the id goes to the browser, the code to the mailbox. */
+    /** One try to sign in, register or reset a password: the id goes to the browser, the code to the mailbox. */
     public record Flow(String id, String code) { }
+
+    /** What is stored for a flow, as one line. The email is last: of the three, only it can have a space in it. */
+    private record StoredFlow(String codeHash, String sessionGeneration, String email) {
+        String line() {
+            return codeHash + " " + sessionGeneration + " " + email;
+        }
+
+        // A flow of an older version has no generation: read as no flow, it ends by its expiry
+        static StoredFlow parse(String line) {
+            String[] parts = line != null ? line.split(" ", 3) : new String[0];
+            return parts.length == 3 && parts[1].matches("\\d+") ? new StoredFlow(parts[0], parts[1], parts[2]) : null;
+        }
+
+        // The email is compared in constant time, so the answer time does not show how much of it was right
+        boolean isOf(String email, int sessionGeneration) {
+            return MessageDigest.isEqual(this.email.getBytes(StandardCharsets.UTF_8), email.getBytes(StandardCharsets.UTF_8))
+                    && this.sessionGeneration.equals(String.valueOf(sessionGeneration));
+        }
+    }
 
     private final StringRedisTemplate redis;
     private final PasswordEncoder encoder;
@@ -52,6 +71,14 @@ public class AuthCodeStore {
      * The code is longer while the email has many tries without a right code.
      */
     public Flow startFlow(Purpose purpose, String email) {
+        return startFlow(purpose, email, 0);
+    }
+
+    /**
+     * A flow of an account, tied to its session generation: when the sessions of the account are ended (logout
+     * everywhere, password reset, disabling), the flows started before no longer finish.
+     */
+    public Flow startFlow(Purpose purpose, String email, int sessionGeneration) {
         byte[] id = new byte[FLOW_ID_BYTES];
         random.nextBytes(id);
         Flow flow = new Flow(HexFormat.of().formatHex(id), generateCode(manyWrongTries(email) ? LONG_CODE_LENGTH : CODE_LENGTH));
@@ -60,40 +87,43 @@ public class AuthCodeStore {
         String hashed = Objects.requireNonNull(encoder.encode(flow.code()));
         // Stored first and kept longer than the flow: counting a try must never make a key without an expiry
         redis.opsForValue().set(triesKey(key), "0", FLOW_LIFETIME.plus(TRIES_OUTLIVE_FLOW));
-        // A hash has no space in it
-        redis.opsForValue().set(key, hashed + " " + email, FLOW_LIFETIME);
+        redis.opsForValue().set(key, new StoredFlow(hashed, String.valueOf(sessionGeneration), email).line(), FLOW_LIFETIME);
 
         return flow;
     }
 
     /** Checks the code of a flow. The flow is removed by the right code and by the fifth wrong try. */
     public boolean verifyCode(Purpose purpose, String flowId, String email, String code) {
-        String key = flowId != null && FLOW_ID.matcher(flowId).matches() ? key(purpose, flowId) : null;
-        String stored = key != null ? redis.opsForValue().get(key) : null;
+        return verifyCode(purpose, flowId, email, 0, code);
+    }
 
+    /** As above, and the flow must have been started under this session generation of the account. */
+    public boolean verifyCode(Purpose purpose, String flowId, String email, int sessionGeneration, String code) {
+        String key = flowId != null && FLOW_ID.matcher(flowId).matches() ? key(purpose, flowId) : null;
+        StoredFlow stored = key != null ? StoredFlow.parse(redis.opsForValue().get(key)) : null;
         // Counted before the code is compared, so requests sent at once cannot get more tries
         long tries = stored != null ? redis.opsForValue().increment(triesKey(key)) : 0;
-        String[] hashAndEmail = stored != null && tries <= MAX_TRIES ? stored.split(" ", 2) : null;
 
-        // Counted before the comparison as well, so short codes sent at once are not all compared
-        long triesOfEmail = hashAndEmail != null ? countTry(hashAndEmail[1]) : 0;
-        // A short code of a flow started before the email got many tries is not compared any more
-        boolean compared = hashAndEmail != null
-                && (code.length() >= LONG_CODE_LENGTH || triesOfEmail <= WRONG_TRIES_BEFORE_LONG_CODE);
+        boolean compared = stored != null && tries <= MAX_TRIES && countTryAndCheckIsStillCompared(stored.email(), code);
         // Always one hash match, the slow part, whether a flow is stored or not
-        boolean hashMatches = encoder.matches(code.toUpperCase(Locale.ROOT), compared ? hashAndEmail[0] : dummyHash);
-        // Compared in constant time, so the answer time does not show how much of the email was right
-        boolean matches = compared && hashMatches && MessageDigest.isEqual(
-                hashAndEmail[1].getBytes(StandardCharsets.UTF_8), email.getBytes(StandardCharsets.UTF_8));
+        boolean hashMatches = encoder.matches(code.toUpperCase(Locale.ROOT), compared ? stored.codeHash() : dummyHash);
+        boolean matches = compared && hashMatches && stored.isOf(email, sessionGeneration);
+
         // The tries stay: a request that read the flow before this must not start counting again
         boolean removed = stored != null && (matches || tries >= MAX_TRIES) && Boolean.TRUE.equals(redis.delete(key));
         // Also for a right code that lost to the same code sent at once: its try was counted too
         if (matches) {
-            redis.delete(wrongTriesKey(hashAndEmail[1]));
+            redis.delete(wrongTriesKey(stored.email()));
         }
-
         // Only the request that removed the flow wins, so a right code sent twice at once works once
         return matches && removed;
+    }
+
+    // A short code of a flow started before the email got many tries is not compared any more
+    private boolean countTryAndCheckIsStillCompared(String flowEmail, String code) {
+        // Counted first, so short codes sent at once are not all compared
+        long triesOfEmail = countTry(flowEmail);
+        return code.length() >= LONG_CODE_LENGTH || triesOfEmail <= WRONG_TRIES_BEFORE_LONG_CODE;
     }
 
     private boolean manyWrongTries(String email) {

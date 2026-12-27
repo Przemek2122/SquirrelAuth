@@ -1,0 +1,7 @@
+Password changed
+
+The password of your account was changed, and every device was signed out.
+
+If this wasn't you, reset the password again and check who else can read this mailbox:
+
+{frontend-url}/reset.html

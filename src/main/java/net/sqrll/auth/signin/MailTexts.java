@@ -20,7 +20,10 @@ public class MailTexts {
     public enum Mail {
         REGISTER_CODE("register-code.txt", true),
         REGISTER_ACCOUNT_EXISTS("register-account-exists.txt", false),
-        LOGIN_CODE("login-code.txt", true);
+        LOGIN_CODE("login-code.txt", true),
+        RESET_CODE("reset-code.txt", true),
+        RESET_NO_ACCOUNT("reset-no-account.txt", false),
+        RESET_DONE("reset-done.txt", false);
 
         private final String file;
         private final boolean hasCode;

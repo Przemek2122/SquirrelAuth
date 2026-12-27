@@ -12,6 +12,7 @@ import net.sqrll.auth.security.TokenCookie;
 import net.sqrll.auth.signin.AuthService;
 import net.sqrll.auth.signin.TokenStore;
 import net.sqrll.auth.signin.TokenStore.Token;
+import net.sqrll.auth.user.Password;
 import net.sqrll.auth.user.UserRepository;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -29,6 +30,7 @@ public class AuthController {
     // __Host- makes the browser refuse this cookie when another subdomain tries to set it
     private static final String REGISTER_FLOW = "__Host-register_flow";
     private static final String LOGIN_FLOW = "__Host-login_flow";
+    private static final String RESET_FLOW = "__Host-reset_flow";
 
     private final AuthService signInService;
     private final TokenStore tokens;
@@ -75,6 +77,25 @@ public class AuthController {
         Token token = signInService.verify_login(httpRequest.getRemoteAddr(), flow, request.email(), request.code());
         TokenCookie.set(httpResponse, token);
         setFlowCookie(httpResponse, LOGIN_FLOW, "", Duration.ZERO);
+    }
+
+    /** Start a password reset: the code goes to the mailbox of the account */
+    @PostMapping("/email/reset_start")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void startPasswordReset(@Valid @RequestBody ResetStartRequest request, HttpServletRequest httpRequest,
+                                   HttpServletResponse httpResponse) {
+        String flow = signInService.reset(httpRequest.getRemoteAddr(), request.email());
+        setFlowCookie(httpResponse, RESET_FLOW, flow, AuthCodeStore.FLOW_LIFETIME);
+    }
+
+    /** Verify mail code, then set the new password. Signs nobody in and ends every session of the user */
+    @PostMapping("/email/reset_finish")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void finishPasswordReset(@Valid @RequestBody ResetFinishRequest request,
+                                    @CookieValue(name = RESET_FLOW, required = false) String flow,
+                                    HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
+        signInService.verify_reset(httpRequest.getRemoteAddr(), flow, request.email(), request.code(), request.password(), request.password_repeat());
+        setFlowCookie(httpResponse, RESET_FLOW, "", Duration.ZERO);
     }
 
     /** The signed-in user */
@@ -136,8 +157,10 @@ public class AuthController {
     }
 
     public record RegisterStartRequest(@NotBlank @Email @Size(max = 255) String email) { }
-    public record RegisterFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code, @NotBlank @Size(min = 6, max = 255) String password, @NotBlank @Size(min = 6, max = 255) String password_repeat) { }
-    public record LoginStartRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 255) String password) { }
+    public record RegisterFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code, @NotBlank @Password String password, @NotBlank @Password String password_repeat) { }
+    public record LoginStartRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Password String password) { }
+    public record ResetStartRequest(@NotBlank @Email @Size(max = 255) String email) { }
+    public record ResetFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code, @NotBlank @Password String password, @NotBlank @Password String password_repeat) { }
     public record MeResponse(UUID id, String email) { }
     public record TokenResponse(String access_token, String token_type, long expires_in) { }
     public record LoginFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code) { }

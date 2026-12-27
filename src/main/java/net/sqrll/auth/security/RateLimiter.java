@@ -53,6 +53,16 @@ public class RateLimiter {
         return countAndCheckIsLimitReached(key("loginVerify", clientAddress, email), limits.login_verify());
     }
 
+    public boolean countAndCheckResetIsLimitReached(String clientAddress, String email)
+    {
+        return countAndCheckIsLimitReached(key("reset", clientAddress, email), limits.reset());
+    }
+
+    public boolean countAndCheckResetVerifyIsLimitReached(String clientAddress, String email)
+    {
+        return countAndCheckIsLimitReached(key("resetVerify", clientAddress, email), limits.reset_verify());
+    }
+
     // Per user alone: only a request with a working token is counted, so nobody else can use up the limit
     public boolean countAndCheckUserIsLimitReached(UUID userId)
     {
