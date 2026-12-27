@@ -1,4 +1,4 @@
-// The Register and Log in pages: form "start" asks for the code, then form "finish" takes its place and uses the code.
+// The Register, Log in and Reset password pages: form "start" asks for the code, then form "finish" takes its place and uses the code.
 // Each form names its request in data-path and the status of a good answer in data-ok; fields are named like the API's.
 // After a good answer the last form shows its data-done text, or opens the page named in data-next.
 const start = document.getElementById("start");

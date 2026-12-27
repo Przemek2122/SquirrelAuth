@@ -14,8 +14,9 @@
 <p class="note">Example frontend for manual testing.</p>
 <form id="start" method="post" data-path="/email/login_start" data-ok="202">
   <label>Email <input type="email" name="email" required maxlength="255" autocomplete="email"></label>
-  <label>Password <input type="password" name="password" required minlength="6" maxlength="255" autocomplete="current-password"></label>
+  <label>Password <input type="password" name="password" required minlength="8" maxlength="255" autocomplete="current-password"></label>
   <button type="submit">Continue</button>
+  <p><a href="reset.html">Forgot password?</a></p>
   <p role="status"></p>
 </form>
 <form id="finish" method="post" data-path="/email/login_finish" data-ok="200" data-next="account.html" hidden>
