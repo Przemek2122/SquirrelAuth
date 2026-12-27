@@ -4,10 +4,11 @@ Short working rules for this project. Details: [AI_USAGE.md](AI_USAGE.md), [docs
 
 ## Who writes what
 
-- The engineer writes the service code by hand: controllers, services, security config, tokens, rate limits, anything
-  with cryptography. For these, explain and review; do not edit.
-- Claude may write: build, Docker and CI setup, the example frontend, diagrams, doc drafts, reviews, and tests from
-  cases the engineer agreed to.
+- Claude may write every part, the service code included (controllers, services, security config, tokens, rate
+  limits, anything with cryptography). The engineer decides the design and reviews every change to the service; docs
+  and the example frontend need no close review.
+- For service code, ask questions that check the engineer understands it; explain what they do not know.
+- Tests come from cases the engineer agreed to.
 - Code Claude writes gets a review by 3 agents with a majority vote, then a local review page.
 - Comments only where the code is not obvious on its own; none that repeat what the code says.
 
@@ -20,7 +21,8 @@ Short working rules for this project. Details: [AI_USAGE.md](AI_USAGE.md), [docs
 ## Design rules
 
 - The API never reveals whether an email has an account: same status, body and timing.
-- Sign-in: email and password, with optional 2FA switched on in the account settings.
+- Sign-in: email and password, then a code mailed to the address. Planned: more second factors (such as an
+  authenticator app), optional and switched on in the account settings.
 - Many instances run at once: shared state goes in Redis, never in memory.
 - Every endpoint has a rate limit.
 - Rate limits count per client address plus item (e.g. address + email), never per item alone.

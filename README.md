@@ -11,9 +11,7 @@ API reference: [docs/API.md](docs/API.md) · Use of AI: [AI_USAGE.md](AI_USAGE.m
 
 ## Status
 
-The initial version and setup were made by AI (see [AI_USAGE.md](AI_USAGE.md#history)). The domain code is being
-rewritten by hand; the AI-generated version is kept on the
-[`ai-reference`](https://github.com/Przemek2122/SquirrelAuth/tree/ai-reference) branch for comparison only.
+The initial version and setup were made by AI.
 
 Current status:
 
@@ -27,15 +25,15 @@ Current status:
 | Login: `login_start` checks the password and mails a code, `login_finish` checks the code and signs the user in | Done |
 | Opaque tokens in Redis: in a cookie or the `Authorization` header, replaced before they end, `/auth/me` | Done |
 | CSRF protection: a request that changes something and is signed in by the cookie needs the `X-XSRF-TOKEN` header | Done |
-| Integration tests: sign-up, login, password reset, tokens, codes, rate limits, client address behind a proxy, Redis and database outages | Done for the parts above |
 | Password reset: `reset_start` mails a code, `reset_finish` sets the new password and ends every session | Done |
-| Optional 2FA | Planned |
 | Logout and revocation: `logout` ends one session, `logout_all` all of them; a disabled account and a copied token are signed out | Done |
+| Integration tests: sign-up, login, password reset, tokens, codes, rate limits, client address behind a proxy, Redis and database outages | Done for the parts above |
+| `docs/API.md` | Kept current with the code |
+| More 2FA: a second way next to the mailed code, such as an authenticator app (TOTP) | Planned |
 | Google and Microsoft login (OIDC) | Planned |
 | Introspection for other services, SQRLL integration | Planned |
-| PASETO `v4.public` (optional) | Planned |
+| Short-lived JWT for other services (optional); the auth server itself keeps its opaque tokens | Planned |
 | Sentry: error reporting, switched on and set up by global settings in `.env` | Planned |
-| `docs/API.md` | Kept current with the code |
 
 ## Architecture
 
@@ -63,8 +61,9 @@ flowchart LR
 
 ## Use of AI
 
-Service code is handwritten; AI is used for tooling, the example frontend, diagrams and docs.
-Details and rules: [AI_USAGE.md](AI_USAGE.md)
+The engineer uses AI for every part of the project. Core service code goes in only through the engineer's review;
+docs and the example frontend may be entirely AI generated, without close supervision.
+Details: [AI_USAGE.md](AI_USAGE.md)
 
 ## Static analysis
 
