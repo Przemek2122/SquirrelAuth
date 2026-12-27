@@ -50,6 +50,8 @@ button {
   margin-top: .75rem; padding: .5rem 1.1rem; font: inherit; font-weight: 600; cursor: pointer;
   color: var(--bg); background: var(--accent); border: 0; border-radius: .35rem;
 }
+/* The menu entry of DEBUG INFO; here, because the style check wants it above button:hover */
+nav button { margin: 0; padding: .3rem .9rem; border: 0; border-radius: .35rem; background: none; color: var(--muted); font: inherit; font-weight: 400; cursor: pointer; }
 button:hover { filter: brightness(1.1); }
 button:disabled { opacity: .6; cursor: default; }
 
@@ -109,7 +111,6 @@ dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 
 /* DEBUG INFO (debug.js): a menu entry that opens a panel under the menu */
-nav button { margin: 0; padding: .3rem .9rem; border: 0; border-radius: .35rem; background: none; color: var(--muted); font: inherit; font-weight: 400; cursor: pointer; }
 nav button:hover { color: var(--text); background: var(--panel-2); filter: none; }
 nav button[aria-expanded="true"] { color: var(--bg); background: var(--code); }
 #debug-info { margin: -1rem auto 2rem; padding: .75rem 1rem; background: var(--panel); border: 1px solid var(--border); border-radius: .5rem; font-size: .85rem; }
