@@ -1,5 +1,12 @@
 package net.sqrll.auth.security;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import net.sqrll.auth.oidc.OidcConfig;
+import net.sqrll.auth.oidc.OidcFlowStore;
+import net.sqrll.auth.oidc.OidcLoginHandlers;
+import net.sqrll.auth.oidc.OidcProperties;
+import net.sqrll.auth.oidc.OidcRateLimitFilter;
 import net.sqrll.auth.signin.TokenProperties;
 import net.sqrll.auth.signin.TokenStore;
 import net.sqrll.auth.user.UserRepository;
@@ -17,6 +24,16 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
@@ -38,7 +55,11 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, TokenStore tokens, RateLimiter rateLimiter,
                                             RateLimitProperties limits, TokenProperties tokenSettings,
-                                            UserRepository users) throws Exception {
+                                            UserRepository users, OidcConfig.Providers oidcProviders,
+                                            OidcProperties oidcSettings, OidcFlowStore oidcFlows,
+                                            OidcLoginHandlers oidcHandlers,
+                                            OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> oidcTokenClient)
+            throws Exception {
         CookieCsrfTokenRepository csrfTokens = CookieCsrfTokenRepository.withHttpOnlyFalse();
         // __Host- makes the browser refuse this cookie when another subdomain tries to set it
         csrfTokens.setCookieName(CSRF_COOKIE);
@@ -47,10 +68,16 @@ public class SecurityConfig {
         // Kept as long as a browser can stay signed in, or its first request after a restart would be refused
         csrfTokens.setCookieCustomizer(cookie -> cookie.secure(true).sameSite("Strict").maxAge(tokenSettings.sessionLifetime()));
 
+        if (oidcProviders.registrations().isPresent()) {
+            signInThroughProviders(http, oidcProviders.registrations().get(), oidcProviders.names(),
+                    oidcSettings.connectFailureUrl(), oidcFlows,
+                    oidcHandlers, oidcTokenClient, rateLimiter, limits);
+        }
+
         return http
                 .authorizeHttpRequests(auth -> auth
                         // Paths below are inside server.servlet.context-path (/api)
-                        .requestMatchers("/auth/email/**", "/actuator/health", "/error").permitAll()
+                        .requestMatchers("/auth/email/**", OidcConfig.START_PATH + "/**", "/actuator/health", "/error").permitAll()
                         .anyRequest().authenticated())
                 .csrf(csrf -> csrf
                         // The token is a cookie that the pages read and send back in the X-XSRF-TOKEN header
@@ -72,6 +99,77 @@ public class SecurityConfig {
                     response.sendError(HttpStatus.UNAUTHORIZED.value());
                 }))
                 .build();
+    }
+
+    /**
+     * Sign-in at Google, Microsoft or another OpenID Connect provider. Spring Security sends the browser to the
+     * provider and checks what comes back; the handlers then sign the user in with a token of this service.
+     */
+    private static void signInThroughProviders(HttpSecurity http, ClientRegistrationRepository providers,
+                                               Set<String> names, String connectFailureUrl, OidcFlowStore flows,
+                                               OidcLoginHandlers handlers,
+                                               OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenClient,
+                                               RateLimiter rateLimiter, RateLimitProperties limits) throws Exception {
+        http
+                .oauth2Login(login -> login
+                        .clientRegistrationRepository(providers)
+                        // The tokens of the provider are not kept: only its ID token is used, once
+                        .authorizedClientRepository(new NoAuthorizedClients())
+                        // Named, or Spring Security would serve a login page of its own
+                        .loginPage(OidcConfig.START_PATH)
+                        .authorizationEndpoint(start -> start
+                                .baseUri(OidcConfig.START_PATH)
+                                .authorizationRequestResolver(accountChooserOnConnect(providers))
+                                .authorizationRequestRepository(flows))
+                        .redirectionEndpoint(back -> back.baseUri(OidcConfig.CALLBACK_PATH))
+                        .tokenEndpoint(token -> token.accessTokenResponseClient(tokenClient))
+                        .successHandler(handlers::onSuccess)
+                        .failureHandler(handlers::onFailure))
+                .addFilterBefore(new OidcRateLimitFilter(rateLimiter, limits, names, connectFailureUrl), OAuth2AuthorizationRequestRedirectFilter.class);
+    }
+
+    /**
+     * A connect makes the provider show its account chooser. Without it a page on a sibling address of the frontend
+     * could open the connect link with the user's cookie, and the provider would connect its signed-in account without
+     * a click.
+     */
+    private static OAuth2AuthorizationRequestResolver accountChooserOnConnect(ClientRegistrationRepository providers) {
+        var signIn = new DefaultOAuth2AuthorizationRequestResolver(providers, OidcConfig.START_PATH);
+        var connect = new DefaultOAuth2AuthorizationRequestResolver(providers, OidcConfig.START_PATH);
+        connect.setAuthorizationRequestCustomizer(start -> start
+                .additionalParameters(parameters -> parameters.put("prompt", "select_account")));
+        return new OAuth2AuthorizationRequestResolver() {
+            @Override
+            public OAuth2AuthorizationRequest resolve(HttpServletRequest request) {
+                return (request.getParameter(OidcFlowStore.CONNECT) == null ? signIn : connect).resolve(request);
+            }
+
+            @Override
+            public OAuth2AuthorizationRequest resolve(HttpServletRequest request, String provider) {
+                return (request.getParameter(OidcFlowStore.CONNECT) == null ? signIn : connect).resolve(request, provider);
+            }
+        };
+    }
+
+    private static final class NoAuthorizedClients implements OAuth2AuthorizedClientRepository {
+        @SuppressWarnings("TypeParameterUnusedInFormals")
+        @Override
+        public <T extends OAuth2AuthorizedClient> T loadAuthorizedClient(String registration, Authentication principal,
+                                                                         HttpServletRequest request) {
+            return null;
+        }
+
+        @Override
+        public void saveAuthorizedClient(OAuth2AuthorizedClient client, Authentication principal,
+                                         HttpServletRequest request,
+                                         HttpServletResponse response) {
+        }
+
+        @Override
+        public void removeAuthorizedClient(String registration, Authentication principal,
+                                           HttpServletRequest request,
+                                           HttpServletResponse response) {
+        }
     }
 
     /**

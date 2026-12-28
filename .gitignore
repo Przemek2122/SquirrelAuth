@@ -38,6 +38,9 @@ out/
 
 ### Secrets for compose.prod.yaml ###
 .env
+auth.env
+secrets/
 
 ### ESLint for the example frontend ###
 frontend-example/node_modules/
+backups/

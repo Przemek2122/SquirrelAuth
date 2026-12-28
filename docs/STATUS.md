@@ -1,0 +1,39 @@
+# Status
+
+[README](../README.md) · **Status** · [Deploy](DEPLOY.md) · [Configuration](CONFIGURATION.md) ·
+[Google and Microsoft sign-in](OIDC.md) · [Operations](OPERATIONS.md) · [Development](DEVELOPMENT.md)
+
+## Parts
+
+Project development is accelerated with AI.
+
+| Part | Status |
+|---|---|
+| Sign-up by email: a mailed code and a password make the account | Done |
+| Login: password, then a mailed code; codes tied to the browser, 5 tries | Done |
+| Password reset by a mailed code; ends every session | Done |
+| Opaque tokens in Redis, in a cookie or the `Authorization` header; `/auth/me` | Done |
+| CSRF protection for cookie sign-in (`X-XSRF-TOKEN` header) | Done |
+| Logout of one or all sessions; a disabled account is signed out | Done |
+| Rate limits on every endpoint: per client address, plus email or provider; per signed-in user alone | Done |
+| Google and Microsoft login (OIDC), connect and disconnect on the account page | Done |
+| Integration tests of all parts above, Redis and database outages included | Done |
+| Daily database backup, each copy checked, failure mailed | Done |
+| `docs/API.md` | Kept current with the code |
+| Frontend on another address than the API: cookie sign-in through CORS, origins by pattern | Planned |
+| Config check at start-up: a clear error for an empty or malformed setting | Planned |
+| Automated tests of the Docker image in CI: start, data upgrade, no change to published migrations | Planned |
+| More alert mails to `ALERT_MAIL_TO`, such as a nearly full disk | Planned |
+| Own `alert` container that sends the alert mails with curl | Planned |
+| "Connect email" on the account page: the user gives an email, a mailed code lets them set a password, then that email and password sign in to the account | Planned |
+| More 2FA, such as an authenticator app (TOTP) | Planned |
+| Introspection for other services, SQRLL integration | Planned |
+| Short-lived JWT for other services (optional) | Planned |
+| Sentry error reporting | Planned |
+| Documentation on GitHub Pages: the Documentation page of the example frontend with only the documents, published by a workflow on each change to them | Planned |
+
+## Known bugs
+
+| Bug | Since |
+|---|---|
+| A disconnected Google or Microsoft account with the account's email joins it again at its next sign-in (a mail tells the owner). To fix: remember the disconnect until the user connects it again | Sign-in with Google and Microsoft |

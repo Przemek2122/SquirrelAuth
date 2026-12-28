@@ -20,7 +20,9 @@ public record RateLimitProperties(
         @Valid @NotNull Limit reset,
         @Valid @NotNull Limit reset_verify,
         @Valid @NotNull Limit user,
-        @Valid @NotNull Limit logout
+        @Valid @NotNull Limit logout,
+        @Valid @NotNull Limit oidc,
+        @Valid @NotNull Limit oidc_verify
 )
 {
     public record Limit(@Positive int limit, @NotNull @DurationMin(seconds = 1) Duration window) {}

@@ -3,37 +3,69 @@
 > [!WARNING]
 > Learning project, under active rewrite. Not fully tested. Do not use in production.
 
-A small authentication service for my own projects (first user: SQRLL). Planned scope: sign-up, login with
-opaque tokens kept in Redis, logout and revocation, password reset, Google and Microsoft login (OIDC), and an
-introspection endpoint for other services.
+A small authentication service for my own projects: sign-up and sign-in by email, password and a mailed code, or
+with Google and Microsoft.
 
-API reference: [docs/API.md](docs/API.md) · Use of AI: [AI_USAGE.md](AI_USAGE.md)
+## Contents
 
-## Status
+- [Quick start](#quick-start)
+- [Documentation](#documentation)
+- [Architecture](#architecture)
+- [Stack](#stack)
+- [Static analysis](#static-analysis)
 
-The initial version and setup were made by AI.
+## Quick start
 
-Current status:
+### From sources
 
-| Part | Status |
+Needs Java 25 and Docker. Starts the server with PostgreSQL, Redis, a mail catcher and the example frontend:
+
+```bash
+./gradlew bootRun
+```
+
+| Open | Address |
 |---|---|
-| Clean-up: infrastructure kept, generated domain code removed | Done |
-| `User` entity and database migration | Done |
-| Sign-up by email: a code is mailed, the code and a password make the account | Done |
-| Sign-in codes: tied to the browser that asked (flow cookie), 5 tries, longer codes after many wrong tries | Done |
-| Rate limits: per client address on every request, per client address and email on each sign-in endpoint, per signed-in user, logout counted apart | Done |
-| Login: `login_start` checks the password and mails a code, `login_finish` checks the code and signs the user in | Done |
-| Opaque tokens in Redis: in a cookie or the `Authorization` header, replaced before they end, `/auth/me` | Done |
-| CSRF protection: a request that changes something and is signed in by the cookie needs the `X-XSRF-TOKEN` header | Done |
-| Password reset: `reset_start` mails a code, `reset_finish` sets the new password and ends every session | Done |
-| Logout and revocation: `logout` ends one session, `logout_all` all of them; a disabled account and a copied token are signed out | Done |
-| Integration tests: sign-up, login, password reset, tokens, codes, rate limits, client address behind a proxy, Redis and database outages | Done for the parts above |
-| `docs/API.md` | Kept current with the code |
-| More 2FA: a second way next to the mailed code, such as an authenticator app (TOTP) | Planned |
-| Google and Microsoft login (OIDC) | Planned |
-| Introspection for other services, SQRLL integration | Planned |
-| Short-lived JWT for other services (optional); the auth server itself keeps its opaque tokens | Planned |
-| Sentry: error reporting, switched on and set up by global settings in `.env` | Planned |
+| Example frontend, API under `/api` | http://localhost:3000 |
+| Mails the server sent | http://localhost:8025 |
+
+More, such as tests and Google sign-in on your machine: [Development](docs/DEVELOPMENT.md).
+
+### From the Docker image
+
+Needs only Docker. Runs the published image with its own PostgreSQL and Redis, without the example frontend.
+
+1. Get the compose file and the two settings files into a new folder:
+
+```bash
+mkdir -p squirrelauth/secrets squirrelauth/backups && chmod 755 squirrelauth/secrets && cd squirrelauth
+curl -fsSL -o compose.prod.yaml https://raw.githubusercontent.com/Przemek2122/SquirrelAuth/main/compose.prod.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/Przemek2122/SquirrelAuth/main/.env.example
+curl -fsSL -o auth.env https://raw.githubusercontent.com/Przemek2122/SquirrelAuth/main/auth.env.example
+```
+
+2. In `.env`, set `POSTGRES_PASSWORD` and `REDIS_PASSWORD` to long random values.
+3. Start it:
+
+```bash
+docker compose -f compose.prod.yaml up -d
+```
+
+The API answers at http://127.0.0.1:8080/api. Sign-up and login mail a code, so they work only once the mail
+server is set in `auth.env`. That, HTTPS and the other settings for a real server: [Deploy](docs/DEPLOY.md).
+
+## Documentation
+
+| Document | For |
+|---|---|
+| [Status](docs/STATUS.md) | What is done and planned, known bugs |
+| [Deploy](docs/DEPLOY.md) | Running the published image on a server |
+| [Configuration](docs/CONFIGURATION.md) | The settings files, setting names and secrets |
+| [Google and Microsoft sign-in](docs/OIDC.md) | Registering the app at the provider |
+| [Operations](docs/OPERATIONS.md) | Updating, backups and rollback |
+| [Development](docs/DEVELOPMENT.md) | Running from sources, tests, supported IDEs |
+| [API](docs/API.md) | Every endpoint, field, limit and status code |
+| [Use of AI](AI_USAGE.md) | How AI is used in this project |
 
 ## Architecture
 
@@ -46,8 +78,9 @@ flowchart LR
     ServiceBackend -->|introspect token| Proxy
     Proxy -->|/api| Auth[Auth server, Spring Boot]
     Auth -->|users| Postgres[(PostgreSQL)]
+    Backup[Backup container] -->|daily copy| Postgres
     Auth -->|tokens, sign-in flows, rate limits| Redis[(Redis)]
-    Auth -->|sign-up, login and reset mails| SMTP[SMTP]
+    Auth -->|sign-up, login, reset and connected-provider mails| SMTP[SMTP]
     Auth -->|OIDC| Providers[Google, Microsoft]
 ```
 
@@ -59,12 +92,6 @@ flowchart LR
 - Mailpit (local mail catcher)
 - Gradle
 
-## Use of AI
-
-The engineer uses AI for every part of the project. Core service code goes in only through the engineer's review;
-docs and the example frontend may be entirely AI generated, without close supervision.
-Details: [AI_USAGE.md](AI_USAGE.md)
-
 ## Static analysis
 
 | Tool | Checks | Runs |
@@ -73,48 +100,6 @@ Details: [AI_USAGE.md](AI_USAGE.md)
 | Qodana | IntelliJ's Java inspections | Locally (`qodana.yaml`) |
 | CodeQL | Security data-flow analysis of Java and JS | GitHub: `main`, pull requests, weekly |
 | Trivy | Dockerfile settings; known vulnerabilities and secrets in images (blocks the push on high or critical) | CI |
-| Dependabot | Outdated or vulnerable dependencies | GitHub, weekly |
+| Dependabot | Outdated or vulnerable dependencies | GitHub, daily |
 | GitHub secret scanning | Secrets in the repo, with push protection | GitHub |
-| ESLint | Bugs in the example frontend's JavaScript | CI, when `web/` changes |
-
-## Run
-
-Needs Java 25 and Docker.
-
-```bash
-./gradlew bootRun
-```
-
-Example frontend and API: http://localhost:3000 (API under `/api`), emails: http://localhost:8025
-
-Use Chrome or Firefox on `localhost`: the sign-in cookies are `Secure`, so Safari, or any browser that opens the page
-by another address over http, drops them and the code is always rejected.
-
-Tests: `./gradlew test` (needs Docker).
-
-## CI and image
-
-Every push and pull request runs the tests on GitHub Actions. After green tests on `main`, the service is published
-as a container image to GitHub Packages:
-
-```bash
-docker pull ghcr.io/przemek2122/squirrelauth:latest
-```
-
-The image is public, like the repository, so `docker pull` needs no login.
-
-## Running on a server
-
-Needs Docker. Put `compose.prod.yaml` and a filled-in `.env` (copy `.env.example`) in one folder, then:
-
-```bash
-docker compose -f compose.prod.yaml pull       # fetch the newest image
-docker compose -f compose.prod.yaml up -d      # start, or restart on the newest image
-docker compose -f compose.prod.yaml logs -f auth
-```
-
-- The API listens on `127.0.0.1:8080`; put a proxy with HTTPS in front of it (it serves everything under `/api`).
-- PostgreSQL and Redis data live in the Docker volumes `auth-postgres-data` and `auth-redis-data`, so they survive
-  restarts and updates. `docker compose down -v` deletes them.
-- PostgreSQL and Redis have no port open outside Docker: only the auth server reaches them. Both need a password.
-- Keep `.env` only on the server; it holds the database and Redis passwords and the SMTP key.
+| ESLint, html-validate, Stylelint | The example frontend's JavaScript, HTML and CSS | CI, when `frontend-example/` changes |

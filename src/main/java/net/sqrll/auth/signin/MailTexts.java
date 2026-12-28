@@ -9,28 +9,32 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
 /** The mails of the service. Each text is a file: the subject, an empty line, then the body. */
 @Component
 public class MailTexts {
     private static final String CODE = "{code}";
+    private static final String PROVIDER = "{provider}";
     private static final String FRONTEND_URL = "{frontend-url}";
 
     public enum Mail {
-        REGISTER_CODE("register-code.txt", true),
-        REGISTER_ACCOUNT_EXISTS("register-account-exists.txt", false),
-        LOGIN_CODE("login-code.txt", true),
-        RESET_CODE("reset-code.txt", true),
-        RESET_NO_ACCOUNT("reset-no-account.txt", false),
-        RESET_DONE("reset-done.txt", false);
+        REGISTER_CODE("register-code.txt", CODE),
+        REGISTER_ACCOUNT_EXISTS("register-account-exists.txt", null),
+        LOGIN_CODE("login-code.txt", CODE),
+        RESET_CODE("reset-code.txt", CODE),
+        RESET_NO_ACCOUNT("reset-no-account.txt", null),
+        RESET_DONE("reset-done.txt", null),
+        OIDC_JOINED("oidc-joined.txt", PROVIDER);
 
         private final String file;
-        private final boolean hasCode;
+        /** What the mail fills in besides the frontend address: {code}, {provider}, or null for nothing. */
+        private final String placeholder;
 
-        Mail(String file, boolean hasCode) {
+        Mail(String file, String placeholder) {
             this.file = file;
-            this.hasCode = hasCode;
+            this.placeholder = placeholder;
         }
     }
 
@@ -48,11 +52,11 @@ public class MailTexts {
         String frontend = frontendUrl.endsWith("/") ? frontendUrl.substring(0, frontendUrl.length() - 1) : frontendUrl;
         for (Mail mail : Mail.values()) {
             String location = (folder.endsWith("/") ? folder : folder + "/") + mail.file;
-            texts.put(mail, read(resources.getResource(location), location, mail.hasCode, frontend));
+            texts.put(mail, read(resources.getResource(location), location, mail.placeholder, frontend));
         }
     }
 
-    private static Text read(Resource resource, String location, boolean hasCode, String frontendUrl) {
+    private static Text read(Resource resource, String location, String placeholder, String frontendUrl) {
         String content;
         try {
             content = resource.getContentAsString(StandardCharsets.UTF_8).replace("\r\n", "\n");
@@ -77,11 +81,18 @@ public class MailTexts {
         if (body.isBlank()) {
             throw new IllegalStateException("Mail text " + location + " has no body");
         }
-        if (body.contains(CODE) != hasCode) {
-            throw new IllegalStateException("Mail text " + location + (hasCode ? " must contain " : " must not contain ") + CODE);
+        if (placeholder != null && !body.contains(placeholder)) {
+            throw new IllegalStateException("Mail text " + location + " must contain " + placeholder);
         }
-        if (body.replace(CODE, "").replace(FRONTEND_URL, "").contains("{")) {
-            throw new IllegalStateException("Mail text " + location + " has a { that is not " + CODE + " or " + FRONTEND_URL);
+        for (String other : List.of(CODE, PROVIDER)) {
+            if (!other.equals(placeholder) && body.contains(other)) {
+                throw new IllegalStateException("Mail text " + location + " must not contain " + other);
+            }
+        }
+        String filled = placeholder == null ? body : body.replace(placeholder, "");
+        if (filled.replace(FRONTEND_URL, "").contains("{")) {
+            throw new IllegalStateException("Mail text " + location + " has a { that is not "
+                    + (placeholder == null ? "" : placeholder + " or ") + FRONTEND_URL);
         }
         return new Text(subject.strip(), body.replace(FRONTEND_URL, frontendUrl));
     }
@@ -90,16 +101,17 @@ public class MailTexts {
         return message(mail, to, "");
     }
 
-    public SimpleMailMessage message(Mail mail, String to, String code) {
-        if (mail.hasCode == code.isEmpty()) {
-            throw new IllegalArgumentException(mail + (mail.hasCode ? " needs a code" : " takes no code"));
+    /** value: the code or the provider name the mail fills in; empty for a mail that fills in nothing. */
+    public SimpleMailMessage message(Mail mail, String to, String value) {
+        if ((mail.placeholder != null) == value.isEmpty()) {
+            throw new IllegalArgumentException(mail + (mail.placeholder != null ? " needs " + mail.placeholder : " takes no value"));
         }
         Text text = texts.get(mail);
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(from);
         message.setTo(to);
         message.setSubject(text.subject);
-        message.setText(text.body.replace(CODE, code));
+        message.setText(mail.placeholder == null ? text.body : text.body.replace(mail.placeholder, value));
         return message;
     }
 }

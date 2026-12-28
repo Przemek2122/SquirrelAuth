@@ -75,6 +75,18 @@ public class RateLimiter {
         return countAndCheckIsLimitReached("logout:" + client(clientAddress) + ":" + userId, limits.logout());
     }
 
+    // No email is known before the provider answers, so the item next to the client address is the provider
+    public boolean countAndCheckOidcIsLimitReached(String clientAddress, String provider)
+    {
+        return countAndCheckIsLimitReached("oidc:" + client(clientAddress) + ":" + provider, limits.oidc());
+    }
+
+    // Apart from the starts, which another site can make a browser send
+    public boolean countAndCheckOidcVerifyIsLimitReached(String clientAddress, String provider)
+    {
+        return countAndCheckIsLimitReached("oidc_verify:" + client(clientAddress) + ":" + provider, limits.oidc_verify());
+    }
+
     private boolean countAndCheckIsLimitReached(String key, RateLimitProperties.Limit limitProperties)
     {
         Long count = redis.opsForValue().increment(key);

@@ -1,5 +1,6 @@
-# Runs the published image on a server, with its own PostgreSQL and Redis. Settings and secrets come from a .env
-# file next to this one (copy .env.example; keep .env only on the server). Start: docker compose -f compose.prod.yaml up -d
+# Runs the published image on a server, with its own PostgreSQL and Redis. Settings come from two files next to this
+# one, kept only on the server: .env for what the containers share (copy .env.example) and auth.env for the auth
+# server (copy auth.env.example). Client secrets of Google and Microsoft come from files in the folder secrets. Start: docker compose -f compose.prod.yaml up -d
 # The API listens only on this machine (127.0.0.1:8080); put a proxy with HTTPS in front of it.
 # Log rotation for every container: at most 3 files of 10 MB each, so logs can't fill the disk
 x-logging: &logging
@@ -19,27 +20,23 @@ services:
       redis:
         condition: service_healthy
     ports: ['127.0.0.1:8080:8080']
+    # The settings of the auth server itself: see auth.env.example. The lines below win over it
+    env_file: ./auth.env
     environment:
       SPRING_DATASOURCE_URL: 'jdbc:postgresql://postgres:5432/${POSTGRES_DB:-auth}'
       SPRING_DATASOURCE_USERNAME: '${POSTGRES_USER:-auth}'
       SPRING_DATASOURCE_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}'
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PASSWORD: '${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}'
-      SPRING_MAIL_HOST: '${MAIL_HOST:?set MAIL_HOST in .env}'
-      SPRING_MAIL_PORT: '${MAIL_PORT:-587}'
-      SPRING_MAIL_USERNAME: '${MAIL_USERNAME:?set MAIL_USERNAME in .env}'
-      SPRING_MAIL_PASSWORD: '${MAIL_PASSWORD:?set MAIL_PASSWORD in .env}'
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: 'true'
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: 'true'
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: 'true'
-      APP_MAIL_FROM: '${MAIL_FROM:?set MAIL_FROM in .env}'
-      APP_MAIL_FRONTEND_URL: '${FRONTEND_URL:?set FRONTEND_URL in .env}'
-      # Own mail texts: see MAIL_TEMPLATES in .env.example
-      APP_MAIL_TEMPLATES: '${MAIL_TEMPLATES:-classpath:/mail/}'
-      APP_CORS_ALLOWED_ORIGINS: '${CORS_ALLOWED_ORIGINS:-}'
-      SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES: '${TRUSTED_PROXIES:?set TRUSTED_PROXIES in .env}'
-    # Own mail texts (see MAIL_TEMPLATES in .env.example):
-    #volumes: ['./mail:/mail:ro']
+    volumes:
+      # Client secrets of Google and Microsoft, one file each: see SECRETS_DIR in .env.example
+      # z: lets the container read the folder where SELinux is on
+      - '${SECRETS_DIR:-./secrets}:/run/secrets/squirrelauth:ro,z'
+      # Own mail texts (see APP_MAIL_TEMPLATES in auth.env.example):
+      #- './mail:/mail:ro'
 
   # Data is kept in the postgres-data volume, so it survives restarts, image updates and "down" (not "down -v").
   # After a Postgres major update, postgres-upgrade moves the data to the new version first (see there).
@@ -51,7 +48,7 @@ services:
       POSTGRES_DB: '${POSTGRES_DB:-auth}'
       POSTGRES_USER: '${POSTGRES_USER:-auth}'
       POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}'
-    volumes: ['postgres-data:/var/lib/postgresql']
+    volumes: ['${POSTGRES_DATA:-postgres-data}:/var/lib/postgresql:z']
     # Time for a clean shutdown before Docker kills it (default 10 s), from the next stop on;
     # pg_upgrade refuses data from a killed server
     stop_grace_period: 1m
@@ -68,14 +65,14 @@ services:
   # (an image with both versions by a maintainer of the official postgres images; not an official image).
   # "up -d" stops the old postgres first. The 18 data stays in the volume as a backup; once 19 runs well,
   # ./delete_old_cluster.sh in the volume removes it.
-  # Does nothing on a new or already upgraded volume. For the next major version, change both images and the numbers.
+  # Does nothing on a new or already upgraded volume. For the next major version, change the images (also the one of backup) and the numbers.
   postgres-upgrade:
     logging: *logging
     image: 'tianon/postgres-upgrade:18-to-19'
     environment:
       POSTGRES_INITDB_ARGS: '-U ${POSTGRES_USER:-auth}'
       PGUSER: '${POSTGRES_USER:-auth}'
-    volumes: ['postgres-data:/var/lib/postgresql']
+    volumes: ['${POSTGRES_DATA:-postgres-data}:/var/lib/postgresql:z']
     working_dir: /var/lib/postgresql
     entrypoint:
       - bash
@@ -88,6 +85,122 @@ services:
           touch 19/upgraded-from-18
         fi
 
+  # Copies the database to a folder on the server at every start and then once a day. A copy counts only after it
+  # was loaded into a spare database; then copies older than BACKUP_KEEP_DAYS are deleted. A failed copy is mailed
+  # to ALERT_MAIL_TO through the SMTP server of auth.env. Settings: see BACKUP_DIR in .env.example.
+  #   docker compose -f compose.prod.yaml exec backup backup           one more copy now
+  #   docker compose -f compose.prod.yaml exec backup restore <file>   deletes the database and loads that copy
+  backup:
+    logging: *logging
+    image: 'postgres:19'
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: ./auth.env
+    environment:
+      PGHOST: postgres
+      PGDATABASE: '${POSTGRES_DB:-auth}'
+      PGUSER: '${POSTGRES_USER:-auth}'
+      PGPASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}'
+      KEEP_DAYS: '${BACKUP_KEEP_DAYS:-14}'
+      MAIL_TO: '${ALERT_MAIL_TO:-}'
+    volumes:
+      # z: lets the container write the folder where SELinux is on
+      - '${BACKUP_DIR:-./backups}:/backups:z'
+    healthcheck:
+      # Unhealthy when the newest good copy is older than 26 hours
+      test: ['CMD-SHELL', 'find /tmp/last-success -mmin -1560 | grep -q .']
+      interval: 5m
+      start_period: 5m
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        cat > /usr/local/bin/backup <<'SCRIPT'
+        #!/bin/bash
+        set -euo pipefail
+        # The copy holds the password hashes of every account
+        umask 077
+        # One run at a time: a second one would drop the spare database of the first
+        exec 9>/tmp/backup.lock
+        flock 9
+        file="/backups/auth-$$(date -u +%Y%m%d-%H%M%S).sql.gz"
+        spare=backup_check
+        [[ "$$KEEP_DAYS" =~ ^[1-9][0-9]*$$ ]] || { echo "BACKUP_KEEP_DAYS must be a whole number of days, 1 or more" >&2; exit 1; }
+
+        # @TODO: temporary solution - on the list of to do (docs/STATUS.md: the alert container).
+        # Speaks SMTP through openssl: the image has no mail program
+        notify() {
+          [ -n "$$MAIL_TO" ] || return 0
+          local host="$${SPRING_MAIL_HOST:?}" from="$${APP_MAIL_FROM:?}"
+          {
+            sleep 3; printf 'EHLO backup\r\n'
+            sleep 1; printf 'AUTH PLAIN %s\r\n' "$$(printf '\0%s\0%s' "$${SPRING_MAIL_USERNAME:-}" "$${SPRING_MAIL_PASSWORD:-}" | base64 -w0)"
+            sleep 1; printf 'MAIL FROM:<%s>\r\nRCPT TO:<%s>\r\nDATA\r\n' "$$from" "$$MAIL_TO"
+            sleep 1; printf 'From: %s\r\nTo: %s\r\nSubject: Database backup failed\r\nDate: %s\r\n\r\n' "$$from" "$$MAIL_TO" "$$(date -R)"
+            printf 'The backup of the auth database failed, so there is no new copy.\n\n%s\n' "$$1" | sed -e 's/^\./../' -e 's/$$/\r/'
+            printf '.\r\n'
+            sleep 2; printf 'QUIT\r\n'
+          } | timeout 60 openssl s_client -quiet -starttls smtp -verify_return_error -verify_hostname "$$host" \
+                -connect "$$host:$${SPRING_MAIL_PORT:-587}" 2>/dev/null | tr -d '\r' > /tmp/smtp
+          grep -q '^354' /tmp/smtp && [ "$$(grep -c '^250 ' /tmp/smtp)" -ge 4 ]
+        }
+
+        # Without the rows psql quotes in an error: they hold emails and password hashes
+        reason() {
+          grep -vE '^(DETAIL|CONTEXT):' /tmp/error | head -c 500
+        }
+
+        fail() {
+          echo "Backup failed: $$1" >&2
+          rm -f "$$file.part"
+          dropdb --if-exists "$$spare" 2>/dev/null || true
+          notify "$$1" || echo "The mail about it was not sent" >&2
+          exit 1
+        }
+
+        # Written under another name first, so a copy cut short never looks complete
+        pg_dump --clean --if-exists 2>/tmp/error | gzip > "$$file.part" || fail "pg_dump: $$(reason)"
+        gzip -t "$$file.part" 2>/tmp/error || fail "The copy is not a whole gzip file: $$(reason)"
+        dropdb --if-exists "$$spare" 2>/tmp/error && createdb "$$spare" 2>/tmp/error || fail "No spare database: $$(reason)"
+        gunzip -c "$$file.part" | psql -q -v ON_ERROR_STOP=1 -d "$$spare" >/dev/null 2>/tmp/error \
+          || fail "The copy cannot be loaded: $$(reason)"
+        # Counted against the copy itself: the database may get a table while the copy is checked
+        loaded="$$(psql -At -d "$$spare" -c "select count(*) from pg_tables where schemaname = 'public'" 2>/tmp/error)" \
+          || fail "The spare database cannot be read: $$(reason)"
+        [ "$$loaded" = "$$(gunzip -c "$$file.part" | grep -c '^CREATE TABLE ' || true)" ] || fail "Not every table of the copy was loaded"
+        dropdb "$$spare" 2>/tmp/error || fail "The spare database stays: $$(reason)"
+        mv "$$file.part" "$$file" 2>/tmp/error || fail "The copy cannot be saved: $$(reason)"
+        touch /tmp/last-success
+        find /backups -maxdepth 1 -name 'auth-*.sql.gz' -mmin "+$$((KEEP_DAYS * 1440))" -delete
+        # Left by a run that was killed
+        find /backups -maxdepth 1 -name 'auth-*.sql.gz.part' -mmin +1440 -delete
+        echo "Saved $$file"
+        SCRIPT
+
+        cat > /usr/local/bin/restore <<'SCRIPT'
+        #!/bin/bash
+        set -euo pipefail
+        exec 9>/tmp/backup.lock
+        flock 9
+        file="/backups/$$(basename "$${1:?give the name of a copy in the backup folder}")"
+        gzip -t "$$file"
+        # Emptied first: tables a newer server added would stay and break its next update.
+        # One transaction: a copy that fails to load leaves the database as it was
+        { echo 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'; gunzip -c "$$file"; } \
+          | psql -q -v ON_ERROR_STOP=1 --single-transaction >/dev/null
+        echo "Restored $$file"
+        SCRIPT
+
+        chmod +x /usr/local/bin/backup /usr/local/bin/restore
+        while true; do
+          # After a restart of the machine this container can be up before the database
+          until pg_isready -q; do sleep 2; done
+          backup || true
+          sleep 86400
+        done
+
   # Redis keeps tokens of signed-in users, rate-limit counters and sign-in flows; saved to the redis-data volume so they survive restarts
   redis:
     logging: *logging
@@ -99,20 +212,20 @@ services:
     environment:
       # redis-cli of the health check reads the password from here
       REDISCLI_AUTH: '${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}'
-    volumes: ['redis-data:/data']
+    volumes: ['${REDIS_DATA:-redis-data}:/data:z']
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
       retries: 10
 
-# Fixed volume names, so backups can find them: docker volume inspect auth-postgres-data
+# Used unless POSTGRES_DATA or REDIS_DATA of .env name a folder. Fixed names: docker volume inspect auth-postgres-data
 volumes:
   postgres-data:
     name: auth-postgres-data
   redis-data:
     name: auth-redis-data
 
-# Fixed addresses: a proxy on this machine reaches the API from the gateway 172.30.0.1, which TRUSTED_PROXIES trusts.
+# Fixed addresses: a proxy on this machine reaches the API from the gateway 172.30.0.1, which SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES of auth.env trusts.
 # Change both if 172.30.0.0/24 is already used on the server.
 networks:
   default:

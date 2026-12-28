@@ -1,0 +1,7 @@
+A new sign-in was connected to your account
+
+A {provider} account can now sign in to your account. It was connected by a sign-in with this email address, or from the account page.
+
+If this wasn't you: reset your password, log in, disconnect every account you did not connect on the account page, then log out on all devices.
+
+{frontend-url}/reset.html

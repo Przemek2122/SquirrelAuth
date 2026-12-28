@@ -132,6 +132,16 @@ public class TokenStore {
         return replacement;
     }
 
+    /** A name of the token's session that is no secret: it tells whether the session still runs, and signs nobody in. */
+    public Optional<String> sessionName(String token) {
+        return Optional.ofNullable(keys(token)).map(Keys::session);
+    }
+
+    /** Whether the session of that name was not ended, by a log-out or by its lifetime. */
+    public boolean isRunning(String sessionName) {
+        return Boolean.TRUE.equals(redis.hasKey(sessionName));
+    }
+
     /** Ends the session of the token: none of its tokens works any more. */
     public void endSession(String token) {
         Keys keys = keys(token);
