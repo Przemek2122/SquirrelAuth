@@ -71,7 +71,9 @@ services:
   # It also forbids other sites from showing the pages in a frame, and browsers from guessing file types.
   # The backend sees every request through Apache as coming from one address, so all browsers here share one
   # rate-limit counter. That is fine for one tester.
-  # Only docs/API.md is served (at /docs/API.md), so the API page shows that file itself. AI generated.
+  # The documentation is served under /docs/ by its path in the project (README.md, AI_USAGE.md and the folder docs),
+  # so the Documentation and API pages show those files themselves. The whole project is mounted, not single files:
+  # an editor that saves a file as a new one would leave a single-file mount on the old text. AI generated.
   frontend:
     image: 'httpd:2.4'
     ports:
@@ -79,7 +81,7 @@ services:
       - '127.0.0.1:3000:80'
     volumes:
       - './frontend-example:/usr/local/apache2/htdocs:ro'
-      - './docs/API.md:/usr/local/apache2/docs/API.md:ro'
+      - '.:/usr/local/apache2/docs:ro'
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     command:
@@ -98,15 +100,22 @@ services:
       - '-c'
       - '</LocationMatch>'
       - '-c'
-      - 'Alias /docs/API.md /usr/local/apache2/docs/API.md'
+      - 'Alias /docs/ /usr/local/apache2/docs/'
       - '-c'
       - '<Directory "/usr/local/apache2/docs">'
       - '-c'
-      - 'Require all granted'
+      - 'Require all denied'
       - '-c'
       - 'Options None'
       - '-c'
       - '</Directory>'
+      # Only what the pages show, as the list in api-doc.js: no settings, secrets or code of the project
+      - '-c'
+      - '<LocationMatch "^/docs/(README\.md|AI_USAGE\.md|docs/[\w-]+\.md|docs/images/[\w-]+\.(png|svg|jpe?g|webp))$">'
+      - '-c'
+      - 'Require all granted'
+      - '-c'
+      - '</LocationMatch>'
       - '-c'
       - 'AddType "text/markdown; charset=utf-8" .md'
       - '-c'

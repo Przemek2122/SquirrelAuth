@@ -11,6 +11,7 @@
   --accent: #7aa2f7;
   --ok: #73daa0;
   --error: #f7768e;
+  --warn: #e0af68;
   --code: #e0af68;
   --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
 }
@@ -33,10 +34,27 @@ a:hover { filter: brightness(1.2); }
 
 /* The menu sits in the middle of the window on every page; the scrollbar's space is always kept, so a long page doesn't move it */
 html { scrollbar-gutter: stable both-edges; }
-nav { display: flex; gap: .25rem; margin: 0 auto 2rem; padding: .25rem; background: var(--panel); border: 1px solid var(--border); border-radius: .5rem; width: fit-content; }
+/* One row: as wide as its entries, also wider than the narrow page; only a screen too narrow for it wraps whole entries */
+nav {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem; margin: 0 0 2rem 50%; padding: .25rem;
+  width: max-content; max-width: calc(100vw - 2rem); transform: translateX(-50%); white-space: nowrap;
+  background: var(--panel); border: 1px solid var(--border); border-radius: .5rem;
+}
 nav a:any-link { padding: .3rem .9rem; border-radius: .35rem; color: var(--muted); text-decoration: none; }
 nav a:hover { color: var(--text); background: var(--panel-2); }
 nav a[aria-current="page"] { color: var(--bg); background: var(--accent); }
+nav a.brand { display: flex; align-items: center; padding: 0 .5rem; }
+
+/* Sign-in buttons of Google and Microsoft: one look for both, each with its own logo */
+.providers { display: grid; gap: .6rem; margin: 1.25rem 0; }
+.or { display: flex; align-items: center; gap: .75rem; margin: 0; color: var(--muted); font-size: .9rem; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+a.provider:any-link {
+  display: grid; grid-template-columns: 1.25rem 1fr 1.25rem; align-items: center; gap: .75rem; padding: .65rem 1rem;
+  border: 1px solid var(--field-border); border-radius: .5rem; background: var(--panel); color: var(--text);
+  font-weight: 600; text-align: center; transition: background .15s, border-color .15s;
+}
+a.provider:hover { background: var(--panel-2); border-color: var(--accent); filter: none; }
 
 h1, h2, h3 { line-height: 1.25; }
 
@@ -63,13 +81,28 @@ form [role="status"] { margin: .75rem 0 0; }
 .result.ok { color: var(--ok); }
 .result.error { color: var(--error); }
 .note { color: var(--muted); font-size: .9rem; }
+/* Something went wrong but the user can act on it: an orange frame around the text */
+.warning { padding: .75rem 1rem; color: var(--text); background: color-mix(in srgb, var(--warn) 25%, transparent); border: 3px solid var(--warn); border-radius: .5rem; }
+/* Strength of a new password, under its field */
+.strength { display: block; margin-top: .3rem; font-size: .85rem; }
+.strength-weak { color: var(--error); }
+.strength-medium { color: var(--warn); }
+.strength-strong { color: var(--ok); }
 
 code { font-family: var(--mono); font-size: .9em; color: var(--code); background: var(--panel-2); padding: .1em .35em; border-radius: .25rem; }
 
 /* Rendered docs/API.md */
+/* Long text reads easier a little dimmer than the forms; headings keep the full white so they stand out */
+.doc { --heading: #e3e6eb; --text: #c1c4c8; color: var(--text); }
+.doc :is(h1, h2, h3, h4) { color: var(--heading); }
+/* A line under every heading, thicker for a bigger one, so the parts of a long page are easy to tell apart */
+.doc :is(h1, h2, h3, h4, h5, h6):not(.endpoint) { padding-bottom: .4rem; border-bottom: 1px solid var(--border); }
+.doc :is(h1, h2):not(.endpoint) { border-bottom-width: 3px; }
+.doc :is(h3, h4):not(.endpoint) { border-bottom-width: 2px; }
 .doc h1 { font-size: 2rem; margin: 0 0 1rem; }
-.doc h2 { font-size: 1.4rem; margin: 2.5rem 0 1rem; padding-bottom: .4rem; border-bottom: 1px solid var(--border); }
-.doc h3 { font-size: 1.1rem; margin: 2rem 0 .75rem; }
+.doc h2 { font-size: 1.4rem; margin: 3.25rem 0 1rem; }
+.doc h3 { font-size: 1.1rem; margin: 2.6rem 0 .75rem; }
+.doc h4 { font-size: 1rem; margin: 1.75rem 0 .6rem; }
 .doc h3.endpoint { display: flex; align-items: center; gap: .6rem; padding: .6rem .8rem; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: .4rem; }
 .doc h3.endpoint .path { background: none; padding: 0; color: var(--text); font-size: 1rem; }
 .doc p, .doc li { color: var(--text); }
@@ -79,6 +112,10 @@ code { font-family: var(--mono); font-size: .9em; color: var(--code); background
 .doc blockquote p { margin: 0; color: inherit; }
 .doc pre { margin: 1rem 0; padding: .9rem 1rem; overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: .4rem; line-height: 1.45; }
 .doc pre code { background: none; padding: 0; color: var(--text); font-size: .88rem; }
+.doc .code { position: relative; }
+.doc .code pre { padding-right: 5rem; }
+.doc .copy { margin: 0; position: absolute; top: .45rem; right: .45rem; padding: .2rem .6rem; font-size: .8rem; }
+.doc img { max-width: 100%; border: 1px solid var(--border); border-radius: .4rem; }
 
 .doc .table { overflow-x: auto; margin: 1rem 0; border: 1px solid var(--border); border-radius: .4rem; }
 .doc table { width: 100%; border-collapse: collapse; font-size: .92rem; }
@@ -118,3 +155,21 @@ nav button[aria-expanded="true"] { color: var(--bg); background: var(--code); }
 #debug-info li { color: var(--muted); }
 #debug-info strong { display: block; color: var(--text); font-weight: 600; }
 #debug-info code { display: block; margin: .2rem 0; font-size: .75rem; overflow-wrap: anywhere; user-select: all; }
+
+/* Connected accounts on the Account page: the state, then what can be done about it */
+#connections { align-items: center; }
+#connections dd { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.2rem; }
+#connections button, #connections a:any-link {
+  margin: 0; padding: .3rem .8rem; border: 1px solid var(--field-border); border-radius: .35rem;
+  background: none; color: var(--accent); font-size: .9rem; font-weight: 600;
+}
+.connected { color: var(--ok); }
+
+/* The flowchart drawn from a Mermaid block of the shown file */
+figure.table { margin: 1rem 0; padding: .75rem; background: var(--panel); }
+.diagram { display: block; width: 100%; min-width: 46rem; height: auto; font-size: 13px; }
+.diagram .node { fill: var(--panel-2); stroke: var(--field-border); }
+.diagram .node-text { fill: var(--text); font-weight: 600; }
+.diagram .edge { fill: none; stroke: var(--muted); stroke-width: 1.3; }
+.diagram .arrow { fill: var(--muted); }
+.diagram .edge-text { fill: var(--muted); font-size: 12px; paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }

@@ -95,3 +95,45 @@ if (linked) {
     finish.code.value = linked;
   }
 }
+
+// The API sends the browser here with ?oidc=failed when a sign-in with Google or Microsoft was refused, and adds
+// reason=not_connected when the provider account is not connected to an account here
+const oidcFailed = document.getElementById("oidc-failed");
+const answer = new URLSearchParams(location.search);
+if (oidcFailed && answer.get("oidc") === "failed") {
+  if (answer.get("reason") === "not_connected") {
+    const name = new Map([["google", "Google"], ["microsoft", "Microsoft"]]).get(answer.get("provider"));
+    const account = Object.assign(document.createElement("a"), { href: "account.html", textContent: "Account" });
+    oidcFailed.replaceChildren(`This ${name ?? "provider"} account is not connected to an account here yet. `
+      + "Log in with your password or another way, then connect it on the ", account, " page.");
+  }
+  oidcFailed.hidden = false;
+}
+
+// A rough strength of a new password: long ones count most, mixed kinds of characters help a shorter one.
+// Only a hint for the user; the server accepts any password of the allowed length.
+function strength(password) {
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z\d]/].filter(kind => kind.test(password)).length;
+  if (password.length >= 16 || (password.length >= 12 && kinds >= 3)) return "Strong";
+  if (password.length >= 12 || (password.length >= 8 && kinds >= 3)) return "Medium";
+  return "Weak";
+}
+
+for (const input of document.querySelectorAll('input[name="password"][autocomplete="new-password"]')) {
+  // After the label, not in it: text in a label becomes part of the field's name for screen readers
+  const hint = document.createElement("span");
+  hint.id = `${input.form.id}-strength`;
+  hint.setAttribute("aria-live", "polite");
+  hint.hidden = true;
+  input.closest("label").after(hint);
+  input.setAttribute("aria-describedby", hint.id);
+  input.addEventListener("input", () => {
+    const level = strength(input.value);
+    hint.hidden = !input.value;
+    // Only on a change, so a screen reader does not repeat the same level after every key
+    if (hint.textContent !== `Strength: ${level}`) hint.textContent = `Strength: ${level}`;
+    hint.className = `strength strength-${level.toLowerCase()}`;
+  });
+  // A form reset empties the field without an input event
+  input.form.addEventListener("reset", () => { hint.hidden = true; });
+}
