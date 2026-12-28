@@ -97,6 +97,10 @@ class StoreOutageTest {
                     .isInstanceOf(DataAccessException.class);
             assertThatThrownBy(() -> rateLimiter.countAndCheckResetVerifyIsLimitReached(ADDRESS, EMAIL))
                     .isInstanceOf(DataAccessException.class);
+            assertThatThrownBy(() -> rateLimiter.countAndCheckOidcIsLimitReached(ADDRESS, "google"))
+                    .isInstanceOf(DataAccessException.class);
+            assertThatThrownBy(() -> rateLimiter.countAndCheckOidcVerifyIsLimitReached(ADDRESS, "google"))
+                    .isInstanceOf(DataAccessException.class);
             assertThatThrownBy(() -> rateLimiter.countAndCheckUserIsLimitReached(UUID.randomUUID()))
                     .isInstanceOf(DataAccessException.class);
             assertThatThrownBy(() -> rateLimiter.countAndCheckLogoutIsLimitReached(ADDRESS, UUID.randomUUID()))
