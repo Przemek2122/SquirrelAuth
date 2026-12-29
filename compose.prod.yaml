@@ -86,8 +86,8 @@ services:
         fi
 
   # Copies the database to a folder on the server at every start and then once a day. A copy counts only after it
-  # was loaded into a spare database; then copies older than BACKUP_KEEP_DAYS are deleted. A failed copy is mailed
-  # to ALERT_MAIL_TO through the SMTP server of auth.env. Settings: see BACKUP_DIR in .env.example.
+  # was loaded into a spare database; then copies older than BACKUP_KEEP_DAYS are deleted. The heartbeat container
+  # reports when there is no good copy. Settings: see BACKUP_DIR in .env.example.
   #   docker compose -f compose.prod.yaml exec backup backup           one more copy now
   #   docker compose -f compose.prod.yaml exec backup restore <file>   deletes the database and loads that copy
   backup:
@@ -97,14 +97,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    env_file: ./auth.env
     environment:
       PGHOST: postgres
       PGDATABASE: '${POSTGRES_DB:-auth}'
       PGUSER: '${POSTGRES_USER:-auth}'
       PGPASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}'
       KEEP_DAYS: '${BACKUP_KEEP_DAYS:-14}'
-      MAIL_TO: '${ALERT_MAIL_TO:-}'
     volumes:
       # z: lets the container write the folder where SELinux is on
       - '${BACKUP_DIR:-./backups}:/backups:z'
@@ -129,24 +127,6 @@ services:
         spare=backup_check
         [[ "$$KEEP_DAYS" =~ ^[1-9][0-9]*$$ ]] || { echo "BACKUP_KEEP_DAYS must be a whole number of days, 1 or more" >&2; exit 1; }
 
-        # @TODO: temporary solution - on the list of to do (docs/STATUS.md: the alert container).
-        # Speaks SMTP through openssl: the image has no mail program
-        notify() {
-          [ -n "$$MAIL_TO" ] || return 0
-          local host="$${SPRING_MAIL_HOST:?}" from="$${APP_MAIL_FROM:?}"
-          {
-            sleep 3; printf 'EHLO backup\r\n'
-            sleep 1; printf 'AUTH PLAIN %s\r\n' "$$(printf '\0%s\0%s' "$${SPRING_MAIL_USERNAME:-}" "$${SPRING_MAIL_PASSWORD:-}" | base64 -w0)"
-            sleep 1; printf 'MAIL FROM:<%s>\r\nRCPT TO:<%s>\r\nDATA\r\n' "$$from" "$$MAIL_TO"
-            sleep 1; printf 'From: %s\r\nTo: %s\r\nSubject: Database backup failed\r\nDate: %s\r\n\r\n' "$$from" "$$MAIL_TO" "$$(date -R)"
-            printf 'The backup of the auth database failed, so there is no new copy.\n\n%s\n' "$$1" | sed -e 's/^\./../' -e 's/$$/\r/'
-            printf '.\r\n'
-            sleep 2; printf 'QUIT\r\n'
-          } | timeout 60 openssl s_client -quiet -starttls smtp -verify_return_error -verify_hostname "$$host" \
-                -connect "$$host:$${SPRING_MAIL_PORT:-587}" 2>/dev/null | tr -d '\r' > /tmp/smtp
-          grep -q '^354' /tmp/smtp && [ "$$(grep -c '^250 ' /tmp/smtp)" -ge 4 ]
-        }
-
         # Without the rows psql quotes in an error: they hold emails and password hashes
         reason() {
           grep -vE '^(DETAIL|CONTEXT):' /tmp/error | head -c 500
@@ -156,7 +136,6 @@ services:
           echo "Backup failed: $$1" >&2
           rm -f "$$file.part"
           dropdb --if-exists "$$spare" 2>/dev/null || true
-          notify "$$1" || echo "The mail about it was not sent" >&2
           exit 1
         }
 
@@ -200,6 +179,33 @@ services:
           backup || true
           sleep 86400
         done
+
+  # Tells Healthchecks.io (BACKUP_HEARTBEAT_URL of .env) every 5 minutes whether backups/ has a good copy from the
+  # last 26 hours; that service mails when it hears a fail, or nothing at all because the server is down. Without the
+  # URL it does nothing. Set-up: docs/OPERATIONS.md, Backup alerts.
+  heartbeat:
+    logging: *logging
+    image: 'curlimages/curl:8.24.0'
+    restart: unless-stopped
+    # Root: the backup folder may be closed to everyone else; it is mounted read-only
+    user: '0'
+    environment:
+      URL: '${BACKUP_HEARTBEAT_URL:-}'
+    volumes:
+      - '${BACKUP_DIR:-./backups}:/backups:ro,z'
+    entrypoint:
+      - sh
+      - -c
+      - |
+        [ -n "$$URL" ] || echo "BACKUP_HEARTBEAT_URL is not set: no heartbeat"
+        while [ -n "$$URL" ]; do
+          # First a wait: on a new server the backup container needs a moment for its first copy
+          sleep 300
+          # A saved copy from the last 26 hours, as the health check of the backup container
+          if find /backups -maxdepth 1 -name 'auth-*.sql.gz' -mmin -1560 | grep -q .; then end=; else end=/fail; fi
+          curl -fsS --max-time 10 --retry 3 -o /dev/null "$$URL$$end" || echo "The heartbeat did not reach Healthchecks.io" >&2
+        done
+        exec sleep 2147483647
 
   # Redis keeps tokens of signed-in users, rate-limit counters and sign-in flows; saved to the redis-data volume so they survive restarts
   redis:

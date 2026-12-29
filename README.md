@@ -8,11 +8,24 @@ with Google and Microsoft.
 
 ## Contents
 
-- [Quick start](#quick-start)
 - [Documentation](#documentation)
+- [Quick start](#quick-start)
 - [Architecture](#architecture)
 - [Stack](#stack)
 - [Static analysis](#static-analysis)
+
+## Documentation
+
+| Document | For |
+|---|---|
+| [Status](docs/STATUS.md) | What is done and planned, known bugs |
+| [Deploy](docs/DEPLOY.md) | Running the published image on a server |
+| [Configuration](docs/CONFIGURATION.md) | The settings files, setting names and secrets |
+| [Google and Microsoft sign-in](docs/OIDC.md) | Registering the app at the provider |
+| [Operations](docs/OPERATIONS.md) | Updating, backups and rollback |
+| [Development](docs/DEVELOPMENT.md) | Running from sources, tests, supported IDEs |
+| [API](docs/API.md) | Every endpoint, field, limit and status code |
+| [Use of AI](AI_USAGE.md) | How AI is used in this project |
 
 ## Quick start
 
@@ -54,19 +67,6 @@ docker compose -f compose.prod.yaml up -d
 The API answers at http://127.0.0.1:8080/api. Sign-up and login mail a code, so they work only once the mail
 server is set in `auth.env`. That, HTTPS and the other settings for a real server: [Deploy](docs/DEPLOY.md).
 
-## Documentation
-
-| Document | For |
-|---|---|
-| [Status](docs/STATUS.md) | What is done and planned, known bugs |
-| [Deploy](docs/DEPLOY.md) | Running the published image on a server |
-| [Configuration](docs/CONFIGURATION.md) | The settings files, setting names and secrets |
-| [Google and Microsoft sign-in](docs/OIDC.md) | Registering the app at the provider |
-| [Operations](docs/OPERATIONS.md) | Updating, backups and rollback |
-| [Development](docs/DEVELOPMENT.md) | Running from sources, tests, supported IDEs |
-| [API](docs/API.md) | Every endpoint, field, limit and status code |
-| [Use of AI](AI_USAGE.md) | How AI is used in this project |
-
 ## Architecture
 
 > Diagram: AI generated, checked against the planned design.
@@ -79,6 +79,7 @@ flowchart LR
     Proxy -->|/api| Auth[Auth server, Spring Boot]
     Auth -->|users| Postgres[(PostgreSQL)]
     Backup[Backup container] -->|daily copy| Postgres
+    Heartbeat[Heartbeat container] -->|good copy or fail, every 5 minutes| Healthchecks[Healthchecks.io]
     Auth -->|tokens, sign-in flows, rate limits| Redis[(Redis)]
     Auth -->|sign-up, login, reset and connected-provider mails| SMTP[SMTP]
     Auth -->|OIDC| Providers[Google, Microsoft]

@@ -7,7 +7,7 @@
 
 | File | What it holds |
 |---|---|
-| `.env` (copy of `.env.example`) | What the containers share: image tag, database and Redis passwords, data, secrets and backup folders, `ALERT_MAIL_TO` |
+| `.env` (copy of `.env.example`) | What the containers share: image tag, database and Redis passwords, data, secrets and backup folders, `BACKUP_HEARTBEAT_URL` |
 | `auth.env` (copy of `auth.env.example`) | Settings of the auth server only: mail server, addresses, client ids, trusted proxy |
 | `compose.prod.yaml` | The containers; reads the two files above. Keep it unchanged, so an update only replaces it |
 | `secrets/` | The client secrets of Google and Microsoft, one file each: see [Secrets](#secrets) |

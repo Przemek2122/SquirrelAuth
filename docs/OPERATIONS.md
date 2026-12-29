@@ -22,6 +22,9 @@ docker compose -f compose.prod.yaml up -d
 
 Accounts and sessions are kept: they live on the machine, not in the image.
 
+- **From a version with `ALERT_MAIL_TO`:** it no longer does anything. Set up [Backup alerts](#backup-alerts) in its
+  place, or a failed backup goes unnoticed.
+
 > [!WARNING]
 > Keep the copy of step 1: it is the only way back if the update goes wrong. Better still, set `BACKUP_DIR` in `.env`
 > to a folder on another disk or machine.
@@ -34,17 +37,47 @@ The `backup` container copies the database at every start and then once a day, i
 |---|---|
 | A good copy | Counts only after it was loaded into a spare database with every table |
 | Old copies | Deleted after a good copy, when older than `BACKUP_KEEP_DAYS` in `.env` (14 days) |
-| A failed copy | Mailed to `ALERT_MAIL_TO` of `.env`, through the SMTP server of `auth.env` |
+| No good copy | Reported to Healthchecks.io when the newest good copy is older than 26 hours: see [Backup alerts](#backup-alerts) |
 | Health | The container is `unhealthy` while it has no good copy from the last 26 hours |
 
-- **Mail server:** `ALERT_MAIL_TO` and `APP_MAIL_FROM` each one plain address; the server must accept `AUTH PLAIN`
-  with STARTTLS, as Brevo does.
 - **Privacy:** the copies hold the password hashes of every account; keep the folder private.
 
 One more copy now:
 
 ```bash
 docker compose -f compose.prod.yaml exec backup backup
+```
+
+## Backup alerts
+
+The `heartbeat` container tells [Healthchecks.io](https://healthchecks.io) every 5 minutes whether there is a good
+copy from the last 26 hours. Healthchecks.io mails you when it hears that there is none, or when the calls stop
+because the server or the container is down.
+
+1. Make an account at Healthchecks.io (the free plan is enough) and add a check with these settings:
+
+| Setting | Value |
+|---|---|
+| Schedule | Simple |
+| Period | 5 minutes |
+| Grace time | 30 minutes |
+
+2. Put its ping URL in `.env`, as `BACKUP_HEARTBEAT_URL`:
+
+```text
+BACKUP_HEARTBEAT_URL=https://hc-ping.com/<uuid>
+```
+
+3. Start the container again:
+
+```bash
+docker compose -f compose.prod.yaml up -d heartbeat
+```
+
+The check turns green after about 5 minutes. The log of the container says when a call failed:
+
+```bash
+docker compose -f compose.prod.yaml logs heartbeat
 ```
 
 ## Rollback

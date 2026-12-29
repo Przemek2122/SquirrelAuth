@@ -18,13 +18,13 @@ Project development is accelerated with AI.
 | Rate limits on every endpoint: per client address, plus email or provider; per signed-in user alone | Done |
 | Google and Microsoft login (OIDC), connect and disconnect on the account page | Done |
 | Integration tests of all parts above, Redis and database outages included | Done |
-| Daily database backup, each copy checked, failure mailed | Done |
+| Daily database backup, each copy checked | Done |
+| Backup alerts through a heartbeat at Healthchecks.io: no good copy for 26 hours or a silent server | Done |
 | `docs/API.md` | Kept current with the code |
 | Frontend on another address than the API: cookie sign-in through CORS, origins by pattern | Planned |
 | Config check at start-up: a clear error for an empty or malformed setting | Planned |
 | Automated tests of the Docker image in CI: start, data upgrade, no change to published migrations | Planned |
-| More alert mails to `ALERT_MAIL_TO`, such as a nearly full disk | Planned |
-| Own `alert` container that sends the alert mails with curl | Planned |
+| More checks reported to Healthchecks.io, such as a nearly full disk | Planned |
 | "Connect email" on the account page: the user gives an email, a mailed code lets them set a password, then that email and password sign in to the account | Planned |
 | More 2FA, such as an authenticator app (TOTP) | Planned |
 | Introspection for other services, SQRLL integration | Planned |
