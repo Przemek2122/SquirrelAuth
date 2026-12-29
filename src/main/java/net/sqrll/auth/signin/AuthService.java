@@ -9,12 +9,8 @@ import net.sqrll.auth.signin.MailTexts.Mail;
 import net.sqrll.auth.signin.TokenStore.Token;
 import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
-import org.springframework.mail.MailException;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -31,10 +27,9 @@ public class AuthService {
     // No request has an empty email, so the code of a flow stored with it is never right
     private static final String NO_EMAIL = "";
     private static final int SAVE_ATTEMPTS = 3;
-    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
     private final UserRepository users;
-    private final JavaMailSender mailSender;
+    private final MailQueue mails;
     private final MailTexts mailTexts;
     private final PasswordEncoder encoder;
     private final AuthCodeStore codeStore;
@@ -43,11 +38,11 @@ public class AuthService {
     private final AuthenticationProvider passwords;
     private final TokenStore tokens;
 
-    public AuthService(UserRepository users, JavaMailSender mailSender, MailTexts mailTexts,
+    public AuthService(UserRepository users, MailQueue mails, MailTexts mailTexts,
                        AuthCodeStore codeStore, PasswordEncoder encoder, RateLimiter rateLimiter,
                        RateLimitProperties limits, AuthenticationProvider passwords, TokenStore tokens) {
         this.users = users;
-        this.mailSender = mailSender;
+        this.mails = mails;
         this.mailTexts = mailTexts;
         this.codeStore = codeStore;
         this.encoder = encoder;
@@ -65,15 +60,16 @@ public class AuthService {
         {
             throw new LimitReachedException(limits.register().window());
         }
+        countMail(clientAddress);
 
         boolean mailExists = users.existsByEmail(normalizedMail);
         // Started for every email, so timing and Redis errors do not show the account exists
         Flow flow = codeStore.startFlow(Purpose.REGISTER, normalizedMail);
 
         if (mailExists) {
-            mailSender.send(mailTexts.message(Mail.REGISTER_ACCOUNT_EXISTS, normalizedMail));
+            mails.send(mailTexts.message(Mail.REGISTER_ACCOUNT_EXISTS, normalizedMail));
         } else {
-            mailSender.send(mailTexts.message(Mail.REGISTER_CODE, normalizedMail, flow.code()));
+            mails.send(mailTexts.message(Mail.REGISTER_CODE, normalizedMail, flow.code()));
         }
 
         return flow.id();
@@ -109,6 +105,7 @@ public class AuthService {
         {
             throw new LimitReachedException(limits.login().window());
         }
+        countMail(clientAddress);
 
         // Read for every email, so timing does not show the account exists
         int generation = sessionGeneration(users.findByEmail(normalizedMail));
@@ -117,7 +114,7 @@ public class AuthService {
         Flow flow = codeStore.startFlow(Purpose.LOGIN, passwordRight ? normalizedMail : NO_EMAIL, generation);
 
         if (passwordRight) {
-            mailSender.send(mailTexts.message(Mail.LOGIN_CODE, normalizedMail, flow.code()));
+            mails.send(mailTexts.message(Mail.LOGIN_CODE, normalizedMail, flow.code()));
         }
 
         return flow.id();
@@ -151,6 +148,7 @@ public class AuthService {
         {
             throw new LimitReachedException(limits.reset().window());
         }
+        countMail(clientAddress);
 
         Optional<AppUser> user = users.findByEmail(normalizedMail).filter(AppUser::isEnabled);
         // Started for every email, so timing and Redis errors do not show the account exists
@@ -158,9 +156,9 @@ public class AuthService {
 
         // A mail either way, for the same reason
         if (user.isPresent()) {
-            mailSender.send(mailTexts.message(Mail.RESET_CODE, normalizedMail, flow.code()));
+            mails.send(mailTexts.message(Mail.RESET_CODE, normalizedMail, flow.code()));
         } else {
-            mailSender.send(mailTexts.message(Mail.RESET_NO_ACCOUNT, normalizedMail));
+            mails.send(mailTexts.message(Mail.RESET_NO_ACCOUNT, normalizedMail));
         }
 
         return flow.id();
@@ -195,13 +193,7 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
         }
 
-        try {
-            mailSender.send(mailTexts.message(Mail.RESET_DONE, normalizedMail));
-        } catch (MailException e) {
-            // The password is changed already: an error answer would say it is not
-            // Only its kind: the message of a mail error can hold the address
-            log.warn("The mail about a changed password could not be sent: {}", e.getClass().getSimpleName());
-        }
+        mails.send(mailTexts.message(Mail.RESET_DONE, normalizedMail));
     }
 
     /** Ends the session of the token, with all its tokens. */
@@ -232,6 +224,12 @@ public class AuthService {
                     throw e;
                 }
             }
+        }
+    }
+
+    private void countMail(String clientAddress) {
+        if (rateLimiter.countAndCheckMailIsLimitReached(clientAddress)) {
+            throw new LimitReachedException(limits.mail().window());
         }
     }
 

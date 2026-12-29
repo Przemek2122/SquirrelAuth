@@ -16,6 +16,7 @@ Project development is accelerated with AI.
 | CSRF protection for cookie sign-in (`X-XSRF-TOKEN` header) | Done |
 | Logout of one or all sessions; a disabled account is signed out | Done |
 | Rate limits on every endpoint: per client address, plus email or provider; per signed-in user alone | Done |
+| Mails sent after the answer, so their time and errors show nothing; a mail limit per client address and one for the whole service | Done |
 | Google and Microsoft login (OIDC), connect and disconnect on the account page | Done |
 | Integration tests of all parts above, Redis and database outages included | Done |
 | Daily database backup, each copy checked | Done |
@@ -25,12 +26,14 @@ Project development is accelerated with AI.
 | Config check at start-up: a clear error for an empty or malformed setting | Planned |
 | Automated tests of the Docker image in CI: start, data upgrade, no change to published migrations | Planned |
 | More checks reported to Healthchecks.io, such as a nearly full disk | Planned |
-| "Connect email" on the account page: the user gives an email, a mailed code lets them set a password, then that email and password sign in to the account | Planned |
-| More 2FA, such as an authenticator app (TOTP) | Planned |
+| More 2FA, such as an authenticator app (TOTP); it also lets users sign in while the service's mail limit is used up | Planned |
+| Captcha on the requests that send mails | Planned |
 | Introspection for other services, SQRLL integration | Planned |
 | Short-lived JWT for other services (optional) | Planned |
 | Sentry error reporting | Planned |
 | Documentation on GitHub Pages: the Documentation page of the example frontend with only the documents, published by a workflow on each change to them | Planned |
+| "Set a password" on the account page, through the mailed code of a password reset to the account's own email | Planned |
+| Email change, only with a code to the old address and one to the new, a mail to the old address after it, and every other session ended | Planned |
 
 ## Known bugs
 

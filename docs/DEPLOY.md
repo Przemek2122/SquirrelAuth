@@ -58,7 +58,8 @@ docker compose -f compose.prod.yaml logs -f auth
   before the first start.
 - **Backups:** the database is copied to `backups/` every day: see [Backups](OPERATIONS.md#backups).
 - **Network:** PostgreSQL and Redis have no port open outside Docker; only the auth server reaches them.
-- **Mail:** goes through the SMTP server of `auth.env`, for example Brevo.
+- **Mail:** goes through the SMTP server of `auth.env`, for example Brevo. The server sends at most 300 mails in 24
+  hours; set `APP_RATE_LIMIT_MAIL_SENT_LIMIT` in `auth.env` to the daily limit of your mail service.
 - **Files:** keep `compose.prod.yaml` unchanged, so an update only replaces it. Keep `.env` and `auth.env` only on the
   server.
 

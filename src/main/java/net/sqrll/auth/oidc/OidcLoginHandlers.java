@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import net.sqrll.auth.security.TokenCookie;
 import net.sqrll.auth.oidc.OidcAccounts.SignedIn;
+import net.sqrll.auth.signin.MailQueue;
 import net.sqrll.auth.signin.MailTexts;
 import net.sqrll.auth.signin.MailTexts.Mail;
 import net.sqrll.auth.signin.TokenStore;
@@ -16,8 +17,6 @@ import net.sqrll.auth.user.AppUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.mail.MailException;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
@@ -44,14 +43,14 @@ public class OidcLoginHandlers {
     private final OidcProperties properties;
     private final OidcAccounts accounts;
     private final TokenStore tokens;
-    private final JavaMailSender mailSender;
+    private final MailQueue mails;
     private final MailTexts mailTexts;
     private final Validator validator;
 
     public OidcLoginHandlers(OidcProperties properties, OidcAccounts accounts, TokenStore tokens,
-                             JavaMailSender mailSender, MailTexts mailTexts, Validator validator) {
+                             MailQueue mails, MailTexts mailTexts, Validator validator) {
         this.validator = validator;
-        this.mailSender = mailSender;
+        this.mails = mails;
         this.mailTexts = mailTexts;
         this.properties = properties;
         this.accounts = accounts;
@@ -115,12 +114,7 @@ public class OidcLoginHandlers {
     // The owner of the account may not be the one who connected: this mail is how they notice
     private void tellTheOwner(AppUser user, String provider) {
         String name = properties.providers().get(provider).displayName();
-        try {
-            mailSender.send(mailTexts.message(Mail.OIDC_JOINED, user.getEmail(), name));
-        } catch (MailException e) {
-            // The sign-in is added already. Only the kind: the message of a mail error can hold the address
-            log.warn("The mail about a connected provider account could not be sent: {}", e.getClass().getSimpleName());
-        }
+        mails.send(mailTexts.message(Mail.OIDC_JOINED, user.getEmail(), name));
     }
 
     /** The same answer for every reason, so it does not show whether an email has an account. */

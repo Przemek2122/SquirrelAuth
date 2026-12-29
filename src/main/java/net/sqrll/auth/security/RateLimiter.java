@@ -87,6 +87,19 @@ public class RateLimiter {
         return countAndCheckIsLimitReached("oidc_verify:" + client(clientAddress) + ":" + provider, limits.oidc_verify());
     }
 
+    // Per client address alone: a new email for each request must not get around it.
+    // Counted for every start, also a login with a wrong password, so reaching it does not show a right one
+    public boolean countAndCheckMailIsLimitReached(String clientAddress)
+    {
+        return countAndCheckIsLimitReached("mail:" + client(clientAddress), limits.mail());
+    }
+
+    // Every mail of the whole service, counted when it is sent; the mail service allows only so many
+    public boolean countAndCheckMailSentIsLimitReached()
+    {
+        return countAndCheckIsLimitReached("mailSent", limits.mail_sent());
+    }
+
     private boolean countAndCheckIsLimitReached(String key, RateLimitProperties.Limit limitProperties)
     {
         Long count = redis.opsForValue().increment(key);

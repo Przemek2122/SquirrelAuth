@@ -148,16 +148,19 @@ The server does not allow cookies in such requests. A request from an origin tha
 | Logout | Client address + user | 25 | 1 minute | `logout` and `logout_all` together |
 | Provider sign-in | Client address + provider | 30 | 10 minutes | `oidc/{provider}` |
 | Provider sign-in verify | Client address + provider | 30 | 10 minutes | `oidc/{provider}/callback`, when it has the cookie `__Host-oidc_flow` |
+| Mail | Client address | 30 | 1 hour | `register_start`, `login_start` and `reset_start` together, also a login with a wrong password |
+| Mails sent | The whole service | 300 | 24 hours | Every mail the server tries to send, also one that fails. Over it the mail is not sent; the answer does not change |
 
 - The window starts with the first counted request. A refused request is counted too.
 - With a limit of 10, ten requests are served and the eleventh is refused.
 - An IPv6 client counts by its `/64` network. Addresses in `64:ff9b::/96` (translated IPv4) count one by one.
 - The user limit counts only requests with a working token. A request with a wrong token counts for no user.
-- The six limits per email count a request only after its fields passed the format checks.
+- The six limits per email and the mail limit count a request only after its fields passed the format checks.
+- The mail limit counts a request only when the limit per email of its endpoint was not reached.
 - The answer to a reached limit is `429` with the header `Retry-After`. Its value is the whole window in seconds,
-  not the time left: `60` for the global, user and logout limits, `600` for the two provider sign-in limits, `1800` for
-  the other six.
-- The `429` of the global, user and the two provider sign-in limits has no `problem+json` body. The other seven have one, with
+  not the time left: `60` for the global, user and logout limits, `600` for the two provider sign-in limits, `3600` for
+  the mail limit, `1800` for the other six.
+- The `429` of the global, user and the two provider sign-in limits has no `problem+json` body. The other eight have one, with
   `Limit reached.` in `detail`.
 - The user limit is checked before CSRF: a user over the limit gets `429` also without the `X-XSRF-TOKEN` header.
 
@@ -169,7 +172,10 @@ The server does not allow cookies in such requests. A request from an origin tha
 | 403 | The `X-XSRF-TOKEN` header is needed and is missing or wrong, see [CSRF](#csrf); or the origin is not allowed |
 | 429 | Global limit reached; or, with a working token, user limit reached. Header `Retry-After: 60` |
 | 500 | Redis cannot be reached: no request is served, because it could not be counted. The health check answers `500` then too |
-| 500 | The database or the mail server cannot be reached and the request needs it |
+| 500 | The database cannot be reached and the request needs it |
+
+Mails are sent after the answer. A mail server that cannot be reached, or a mail that cannot be sent, changes no answer:
+the mail is only logged as not sent.
 
 `401` answers come with the header `WWW-Authenticate: Bearer`. The causes are the same for every endpoint that needs
 a token: no token, a token of another form, an unknown or expired token, an ended session, a disabled or removed
@@ -197,14 +203,15 @@ Response: no body. Sets the cookie `__Host-register_flow` with the flow id, for 
 Limits:
 
 - 10 requests in 30 minutes per client address + email.
+- The mail limit: 30 requests in 1 hour per client address, see [Rate limits](#rate-limits).
 - The code is valid for 10 minutes, see [Codes and flows](#codes-and-flows).
 
 | Status | Meaning |
 |---|---|
 | 202 | Accepted, no body. The same whether the email has an account or not |
 | 400 | Missing, blank or invalid email, or longer than 255 characters; or the body is not valid JSON |
-| 429 | Limit reached. Header `Retry-After: 1800` |
-| 500 | Redis, the database or the mail server cannot be reached |
+| 429 | Limit reached. Header `Retry-After: 1800`; `3600` for the mail limit |
+| 500 | Redis or the database cannot be reached |
 
 ### POST /api/auth/email/register_finish
 
@@ -267,14 +274,15 @@ Response: no body. Sets the cookie `__Host-login_flow` with the flow id, for 10 
 Limits:
 
 - 10 requests in 30 minutes per client address + email.
+- The mail limit: 30 requests in 1 hour per client address, see [Rate limits](#rate-limits).
 - The code is valid for 10 minutes, see [Codes and flows](#codes-and-flows).
 
 | Status | Meaning |
 |---|---|
 | 202 | Accepted, no body. The same for a right password, a wrong password, a disabled account and an email without an account |
 | 400 | A field is missing, blank or outside its limits; or the body is not valid JSON |
-| 429 | Limit reached. Header `Retry-After: 1800` |
-| 500 | Redis, the database or the mail server cannot be reached |
+| 429 | Limit reached. Header `Retry-After: 1800`; `3600` for the mail limit |
+| 500 | Redis or the database cannot be reached |
 
 ### POST /api/auth/email/login_finish
 
@@ -330,14 +338,15 @@ Response: no body. Sets the cookie `__Host-reset_flow` with the flow id, for 10 
 Limits:
 
 - 10 requests in 30 minutes per client address + email.
+- The mail limit: 30 requests in 1 hour per client address, see [Rate limits](#rate-limits).
 - The code is valid for 10 minutes, see [Codes and flows](#codes-and-flows).
 
 | Status | Meaning |
 |---|---|
 | 202 | Accepted, no body. The same whether the email has an account or not |
 | 400 | Missing, blank or invalid email, or longer than 255 characters; or the body is not valid JSON |
-| 429 | Limit reached. Header `Retry-After: 1800` |
-| 500 | Redis, the database or the mail server cannot be reached |
+| 429 | Limit reached. Header `Retry-After: 1800`; `3600` for the mail limit |
+| 500 | Redis or the database cannot be reached |
 
 ### POST /api/auth/email/reset_finish
 
@@ -363,7 +372,7 @@ Request, with the cookie `__Host-reset_flow` of `reset_start`:
 Sets the new password when the code is the one of the flow, and ends every session of the user: all their tokens stop
 working at once. Logins and other resets started before no longer finish. The user is not signed in; they log in
 with the new password. A mail tells the address that the password was changed; the reset succeeds also when that
-mail cannot be sent.
+mail cannot be sent. This mail does not count for the mail limit.
 
 Response: no body. Removes the cookie `__Host-reset_flow`. An error answer keeps the cookie.
 

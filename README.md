@@ -81,7 +81,7 @@ flowchart LR
     Backup[Backup container] -->|daily copy| Postgres
     Heartbeat[Heartbeat container] -->|good copy or fail, every 5 minutes| Healthchecks[Healthchecks.io]
     Auth -->|tokens, sign-in flows, rate limits| Redis[(Redis)]
-    Auth -->|sign-up, login, reset and connected-provider mails| SMTP[SMTP]
+    Auth -->|sign-up, login, reset and connected-provider mails, after the answer| SMTP[SMTP]
     Auth -->|OIDC| Providers[Google, Microsoft]
 ```
 

@@ -22,7 +22,9 @@ public record RateLimitProperties(
         @Valid @NotNull Limit user,
         @Valid @NotNull Limit logout,
         @Valid @NotNull Limit oidc,
-        @Valid @NotNull Limit oidc_verify
+        @Valid @NotNull Limit oidc_verify,
+        @Valid @NotNull Limit mail,
+        @Valid @NotNull Limit mail_sent
 )
 {
     public record Limit(@Positive int limit, @NotNull @DurationMin(seconds = 1) Duration window) {}
