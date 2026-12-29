@@ -29,21 +29,27 @@ curl -fsSL -o auth.env https://raw.githubusercontent.com/Przemek2122/SquirrelAut
    [Configuration](CONFIGURATION.md#settings-files).
 4. Fill in `auth.env`: the mail server (`SPRING_MAIL_*`), `APP_MAIL_FROM` and `APP_MAIL_FRONTEND_URL`.
 5. Optional, sign-in with Google or Microsoft: [Google and Microsoft sign-in](OIDC.md).
-6. Pull the image and start:
+6. Make the folder of the security log, so the container's user (1002) can write to it:
+
+```bash
+mkdir logs && sudo chown 1002 logs
+```
+
+7. Pull the image and start:
 
 ```bash
 docker compose -f compose.prod.yaml pull
 docker compose -f compose.prod.yaml up -d
 ```
 
-7. Check that the server answers. It needs some seconds to start; the command tries again for a minute. The answer
+8. Check that the server answers. It needs some seconds to start; the command tries again for a minute. The answer
    has `"status":"UP"` in it:
 
 ```bash
 curl --retry 20 --retry-all-errors --retry-delay 3 http://127.0.0.1:8080/api/actuator/health
 ```
 
-8. Put a reverse proxy with HTTPS in front of `127.0.0.1:8080`. The server serves everything under `/api`.
+9. Put a reverse proxy with HTTPS in front of `127.0.0.1:8080`. The server serves everything under `/api`.
 
 The server log, to follow it live:
 

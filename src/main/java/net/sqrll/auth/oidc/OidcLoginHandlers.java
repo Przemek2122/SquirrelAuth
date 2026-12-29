@@ -6,6 +6,9 @@ import jakarta.validation.Validator;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import net.sqrll.auth.activity.Client;
+import net.sqrll.auth.activity.SecurityEvent.Kind;
+import net.sqrll.auth.activity.SecurityEvents;
 import net.sqrll.auth.security.TokenCookie;
 import net.sqrll.auth.oidc.OidcAccounts.SignedIn;
 import net.sqrll.auth.signin.MailQueue;
@@ -46,10 +49,12 @@ public class OidcLoginHandlers {
     private final MailQueue mails;
     private final MailTexts mailTexts;
     private final Validator validator;
+    private final SecurityEvents events;
 
     public OidcLoginHandlers(OidcProperties properties, OidcAccounts accounts, TokenStore tokens,
-                             MailQueue mails, MailTexts mailTexts, Validator validator) {
+                             MailQueue mails, MailTexts mailTexts, Validator validator, SecurityEvents events) {
         this.validator = validator;
+        this.events = events;
         this.mails = mails;
         this.mailTexts = mailTexts;
         this.properties = properties;
@@ -89,6 +94,8 @@ public class OidcLoginHandlers {
         }
         AppUser user = account.get().user();
         if (account.get().joined()) {
+            events.record(user.getId(), connecting != null ? Kind.PROVIDER_CONNECTED : Kind.PROVIDER_JOINED, provider,
+                    Client.of(request));
             tellTheOwner(user, provider);
         }
 
@@ -96,6 +103,7 @@ public class OidcLoginHandlers {
         if (connecting == null) {
             // TODO: ask for the second factor here too, once an account can switch one on (authenticator app)
             TokenCookie.set(response, tokens.create(user.getId(), user.getSessionGeneration()));
+            events.record(user.getId(), Kind.SIGNED_IN, provider, Client.of(request));
         }
         response.sendRedirect(properties.successUrl());
     }

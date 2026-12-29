@@ -2,6 +2,7 @@ package net.sqrll.auth.security;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import net.sqrll.auth.activity.SecurityEvents;
 import net.sqrll.auth.oidc.OidcConfig;
 import net.sqrll.auth.oidc.OidcFlowStore;
 import net.sqrll.auth.oidc.OidcLoginHandlers;
@@ -57,7 +58,7 @@ public class SecurityConfig {
                                             RateLimitProperties limits, TokenProperties tokenSettings,
                                             UserRepository users, OidcConfig.Providers oidcProviders,
                                             OidcProperties oidcSettings, OidcFlowStore oidcFlows,
-                                            OidcLoginHandlers oidcHandlers,
+                                            OidcLoginHandlers oidcHandlers, SecurityEvents events,
                                             OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> oidcTokenClient)
             throws Exception {
         CookieCsrfTokenRepository csrfTokens = CookieCsrfTokenRepository.withHttpOnlyFalse();
@@ -93,7 +94,7 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // Before the CSRF check, which asks whether the request is signed in by the cookie
-                .addFilterBefore(new TokenAuthenticationFilter(tokens, rateLimiter, limits, users), CsrfFilter.class)
+                .addFilterBefore(new TokenAuthenticationFilter(tokens, rateLimiter, limits, users, events), CsrfFilter.class)
                 .exceptionHandling(handling -> handling.authenticationEntryPoint((request, response, exception) -> {
                     response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
                     response.sendError(HttpStatus.UNAUTHORIZED.value());

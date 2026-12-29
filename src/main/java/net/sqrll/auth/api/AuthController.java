@@ -74,7 +74,7 @@ public class AuthController {
     public void verifyEmailLogin(@Valid @RequestBody LoginFinishRequest request,
                                  @CookieValue(name = LOGIN_FLOW, required = false) String flow,
                                  HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
-        Token token = signInService.verify_login(httpRequest.getRemoteAddr(), flow, request.email(), request.code());
+        Token token = signInService.verify_login(httpRequest.getRemoteAddr(), httpRequest.getHeader(HttpHeaders.USER_AGENT), flow, request.email(), request.code());
         TokenCookie.set(httpResponse, token);
         setFlowCookie(httpResponse, LOGIN_FLOW, "", Duration.ZERO);
     }
@@ -94,7 +94,7 @@ public class AuthController {
     public void finishPasswordReset(@Valid @RequestBody ResetFinishRequest request,
                                     @CookieValue(name = RESET_FLOW, required = false) String flow,
                                     HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
-        signInService.verify_reset(httpRequest.getRemoteAddr(), flow, request.email(), request.code(), request.password(), request.password_repeat());
+        signInService.verify_reset(httpRequest.getRemoteAddr(), httpRequest.getHeader(HttpHeaders.USER_AGENT), flow, request.email(), request.code(), request.password(), request.password_repeat());
         setFlowCookie(httpResponse, RESET_FLOW, "", Duration.ZERO);
     }
 
@@ -118,7 +118,7 @@ public class AuthController {
     @PostMapping("/logout_all")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logoutAll(@AuthenticationPrincipal UUID userId, HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
-        signInService.logoutAll(httpRequest.getRemoteAddr(), userId);
+        signInService.logoutAll(httpRequest.getRemoteAddr(), httpRequest.getHeader(HttpHeaders.USER_AGENT), userId);
         removeOwnCookie(httpRequest, httpResponse);
     }
 

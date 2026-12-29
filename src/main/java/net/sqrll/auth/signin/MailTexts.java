@@ -26,7 +26,8 @@ public class MailTexts {
         RESET_CODE("reset-code.txt", CODE),
         RESET_NO_ACCOUNT("reset-no-account.txt", null),
         RESET_DONE("reset-done.txt", null),
-        OIDC_JOINED("oidc-joined.txt", PROVIDER);
+        OIDC_JOINED("oidc-joined.txt", PROVIDER),
+        SESSION_COPIED("session-copied.txt", null);
 
         private final String file;
         /** What the mail fills in besides the frontend address: {code}, {provider}, or null for nothing. */

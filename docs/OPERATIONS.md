@@ -24,10 +24,45 @@ Accounts and sessions are kept: they live on the machine, not in the image.
 
 - **From a version with `ALERT_MAIL_TO`:** it no longer does anything. Set up [Backup alerts](#backup-alerts) in its
   place, or a failed backup goes unnoticed.
+- **From a version without the security log:** before step 2, make its folder: `mkdir logs && sudo chown 1002 logs`.
+  See [Security log](#security-log).
 
 > [!WARNING]
 > Keep the copy of step 1: it is the only way back if the update goes wrong. Better still, set `BACKUP_DIR` in `.env`
 > to a folder on another disk or machine.
+
+## Security log
+
+The server writes the events that matter after a break-in to `logs/security.log` (the folder `LOGS_DIR` of `.env`),
+one file a day, kept 90 days:
+
+| Event | When |
+|---|---|
+| `password_changed` | A password reset set a new password |
+| `logout_all` | A user signed out on all devices |
+| `provider_connected`, `provider_disconnected` | A user connected or removed a Google or Microsoft account |
+| `provider_joined` | A first sign-in through Google or Microsoft joined the account of its email |
+| `copied_token` | A copy of a replaced token was used: its session was ended and the owner got a mail |
+| `many_code_tries` | The codes of one email reached 25 tries; its next codes are longer. Each time the count reaches 25: it lasts a day, and a right code clears it |
+
+Each line has the user id (`no-account` for an email without one, `unknown` when it could not be looked up) and the
+client address. All but `many_code_tries` are also shown to the user on the account page (Recent activity), for 90 days,
+with the sign-ins (`signed_in`), which are not written to this log.
+
+When the folder is missing or the server cannot write to it, the server does not start. Its log then says
+`Logback configuration error detected` and `security.log (Permission denied)`. Docker makes a missing folder owned by
+root; give it to the server's user:
+
+```bash
+mkdir -p logs && sudo chown 1002 logs
+docker compose -f compose.prod.yaml up -d
+```
+
+To read the newest entries:
+
+```bash
+tail -n 50 logs/security.log
+```
 
 ## Backups
 
@@ -100,4 +135,4 @@ docker compose -f compose.prod.yaml up -d
 
 > [!WARNING]
 > `restore` deletes the whole database and loads the named copy in its place. Everything saved after that copy is
-> lost.
+> lost. Every user is signed out: sessions ended after the copy would otherwise work again.

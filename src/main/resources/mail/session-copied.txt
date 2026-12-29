@@ -1,0 +1,7 @@
+A session was ended
+
+A copy of a sign-in token of your account was used, so that session was ended: whoever had the copy is signed out.
+
+If you don't know how the copy got out, change your password; that also signs out every device:
+
+{frontend-url}/reset.html

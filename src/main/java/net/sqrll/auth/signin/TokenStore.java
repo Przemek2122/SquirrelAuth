@@ -11,6 +11,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
@@ -59,6 +60,11 @@ public class TokenStore {
     }
 
     public Optional<Session> find(String token) {
+        return find(token, userId -> { });
+    }
+
+    /** As above; whenCopied gets the user of a session this ends because a copy of its token was used, once. */
+    public Optional<Session> find(String token, Consumer<UUID> whenCopied) {
         Keys keys = keys(token);
         if (keys == null) {
             return Optional.empty();
@@ -72,8 +78,9 @@ public class TokenStore {
         }
         if (end == null) {
             // Used after its extra time: someone holds a copy of the token, so the session ends for everyone
-            if (stored.get(2) != null) {
-                redis.delete(keys.session());
+            // Only the request that removes the session tells, so copies used at once tell once
+            if (stored.get(2) != null && Boolean.TRUE.equals(redis.delete(keys.session()))) {
+                whenCopied.accept(UUID.fromString(session.split(" ", -1)[0]));
             }
             return Optional.empty();
         }

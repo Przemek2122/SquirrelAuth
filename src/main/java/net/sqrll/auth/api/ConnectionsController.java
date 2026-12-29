@@ -1,5 +1,9 @@
 package net.sqrll.auth.api;
 
+import jakarta.servlet.http.HttpServletRequest;
+import net.sqrll.auth.activity.Client;
+import net.sqrll.auth.activity.SecurityEvent.Kind;
+import net.sqrll.auth.activity.SecurityEvents;
 import net.sqrll.auth.oidc.OidcAccounts;
 import net.sqrll.auth.oidc.OidcConfig;
 import org.springframework.http.HttpStatus;
@@ -23,9 +27,11 @@ import java.util.stream.Stream;
 public class ConnectionsController {
     private final OidcAccounts accounts;
     private final List<String> providers;
+    private final SecurityEvents events;
 
-    public ConnectionsController(OidcAccounts accounts, OidcConfig.Providers providers) {
+    public ConnectionsController(OidcAccounts accounts, OidcConfig.Providers providers, SecurityEvents events) {
         this.accounts = accounts;
+        this.events = events;
         this.providers = providers.names().stream().sorted().toList();
     }
 
@@ -41,12 +47,14 @@ public class ConnectionsController {
     /** The provider account can no longer sign in to this account. The sessions it started go on. */
     @PostMapping("/{provider}/disconnect")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void disconnect(@AuthenticationPrincipal UUID userId, @PathVariable String provider) {
+    public void disconnect(@AuthenticationPrincipal UUID userId, @PathVariable String provider, HttpServletRequest request) {
         // A provider that was switched off stays removable: its key would open the account again once it is back on
         if (!providers.contains(provider) && !accounts.connections(userId).contains(provider)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        accounts.disconnect(userId, provider);
+        if (accounts.disconnect(userId, provider)) {
+            events.record(userId, Kind.PROVIDER_DISCONNECTED, provider, Client.of(request));
+        }
     }
 
     public record Connection(String provider, boolean connected) { }

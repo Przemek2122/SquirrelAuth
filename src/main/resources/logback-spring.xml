@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Spring Boot's own console log, plus a file of its own for the security log when the profile security-log-file is on -->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+
+    <springProfile name="security-log-file">
+        <!-- One file a day, kept 90 days like the security events in the database: the client addresses in it go then too -->
+        <appender name="SECURITY_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+            <file>${SECURITY_LOG_DIR:-/logs}/security.log</file>
+            <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+                <fileNamePattern>${SECURITY_LOG_DIR:-/logs}/security-%d{yyyy-MM-dd}.log</fileNamePattern>
+                <maxHistory>90</maxHistory>
+                <!-- Also after the server was stopped for days: no rollover would remove the old files then -->
+                <cleanHistoryOnStart>true</cleanHistoryOnStart>
+            </rollingPolicy>
+            <encoder>
+                <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level %msg%n</pattern>
+            </encoder>
+        </appender>
+
+        <!-- Only to the file, so the client addresses do not stay in the container log longer than 90 days.
+             A file that cannot be written stops the start, so no line is lost unnoticed -->
+        <logger name="security" level="INFO" additivity="false">
+            <appender-ref ref="SECURITY_FILE"/>
+        </logger>
+    </springProfile>
+</configuration>

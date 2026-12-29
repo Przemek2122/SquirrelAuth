@@ -1,5 +1,8 @@
 package net.sqrll.auth.signin;
 
+import net.sqrll.auth.activity.Client;
+import net.sqrll.auth.activity.SecurityEvent.Kind;
+import net.sqrll.auth.activity.SecurityEvents;
 import net.sqrll.auth.security.LimitReachedException;
 import net.sqrll.auth.security.RateLimitProperties;
 import net.sqrll.auth.security.RateLimiter;
@@ -37,10 +40,12 @@ public class AuthService {
     private final RateLimitProperties limits;
     private final AuthenticationProvider passwords;
     private final TokenStore tokens;
+    private final SecurityEvents events;
 
     public AuthService(UserRepository users, MailQueue mails, MailTexts mailTexts,
                        AuthCodeStore codeStore, PasswordEncoder encoder, RateLimiter rateLimiter,
-                       RateLimitProperties limits, AuthenticationProvider passwords, TokenStore tokens) {
+                       RateLimitProperties limits, AuthenticationProvider passwords, TokenStore tokens,
+                       SecurityEvents events) {
         this.users = users;
         this.mails = mails;
         this.mailTexts = mailTexts;
@@ -50,6 +55,7 @@ public class AuthService {
         this.limits = limits;
         this.passwords = passwords;
         this.tokens = tokens;
+        this.events = events;
     }
 
     /** Returns the id of the started flow. */
@@ -89,7 +95,8 @@ public class AuthService {
 
         boolean mailExists = users.existsByEmail(normalizedMail);
         // Checked for every email, so timing and Redis errors do not show the account exists
-        boolean codeValid = codeStore.verifyCode(Purpose.REGISTER, flowId, normalizedMail, code) && !mailExists;
+        boolean codeValid = codeStore.verifyCode(Purpose.REGISTER, flowId, normalizedMail, 0, code,
+                flowEmail -> manyTries(flowEmail, clientAddress)) && !mailExists;
         if (!codeValid) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
         }
@@ -121,7 +128,7 @@ public class AuthService {
     }
 
     /** Signs the user in: returns the token of a new session. */
-    public Token verify_login(String clientAddress, String flowId, String email, String code) {
+    public Token verify_login(String clientAddress, String userAgent, String flowId, String email, String code) {
         String normalizedMail = AppUser.normalizeEmail(email);
 
         if (rateLimiter.countAndCheckLoginVerifyIsLimitReached(clientAddress, normalizedMail))
@@ -131,13 +138,16 @@ public class AuthService {
 
         Optional<AppUser> user = users.findByEmail(normalizedMail).filter(AppUser::isEnabled);
         // Checked for every email, so timing and Redis errors do not show the account exists
-        boolean codeValid = codeStore.verifyCode(Purpose.LOGIN, flowId, normalizedMail, sessionGeneration(user), code)
+        boolean codeValid = codeStore.verifyCode(Purpose.LOGIN, flowId, normalizedMail, sessionGeneration(user), code,
+                flowEmail -> manyTries(flowEmail, clientAddress))
                 && user.isPresent();
         if (!codeValid) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
         }
 
-        return tokens.create(user.get().getId(), user.get().getSessionGeneration());
+        Token token = tokens.create(user.get().getId(), user.get().getSessionGeneration());
+        events.record(user.get().getId(), Kind.SIGNED_IN, null, new Client(clientAddress, userAgent));
+        return token;
     }
 
     /** Returns the id of the started flow. The code is mailed only when the email has an enabled account. */
@@ -165,7 +175,7 @@ public class AuthService {
     }
 
     /** Sets the new password and ends every session of the user. Signs nobody in. */
-    public void verify_reset(String clientAddress, String flowId, String email, String code, String password, String password_repeat) {
+    public void verify_reset(String clientAddress, String userAgent, String flowId, String email, String code, String password, String password_repeat) {
         String normalizedMail = AppUser.normalizeEmail(email);
 
         if (rateLimiter.countAndCheckResetVerifyIsLimitReached(clientAddress, normalizedMail))
@@ -179,7 +189,8 @@ public class AuthService {
 
         Optional<AppUser> user = users.findByEmail(normalizedMail).filter(AppUser::isEnabled);
         // Checked for every email, so timing and Redis errors do not show the account exists
-        boolean codeValid = codeStore.verifyCode(Purpose.RESET, flowId, normalizedMail, sessionGeneration(user), code)
+        boolean codeValid = codeStore.verifyCode(Purpose.RESET, flowId, normalizedMail, sessionGeneration(user), code,
+                flowEmail -> manyTries(flowEmail, clientAddress))
                 && user.isPresent();
         if (!codeValid) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
@@ -193,6 +204,7 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
         }
 
+        events.record(user.get().getId(), Kind.PASSWORD_CHANGED, null, new Client(clientAddress, userAgent));
         mails.send(mailTexts.message(Mail.RESET_DONE, normalizedMail));
     }
 
@@ -203,7 +215,7 @@ public class AuthService {
     }
 
     /** Ends every session of the user. */
-    public void logoutAll(String clientAddress, UUID userId) {
+    public void logoutAll(String clientAddress, String userAgent, UUID userId) {
         countLogout(clientAddress, userId);
 
         Integer generation = null;
@@ -217,6 +229,7 @@ public class AuthService {
             user.get().endSessions();
             try {
                 users.saveAndFlush(user.get());
+                events.record(userId, Kind.LOGOUT_ALL, null, new Client(clientAddress, userAgent));
                 return;
             } catch (OptimisticLockingFailureException e) {
                 // The account was changed at the same moment: read it again
@@ -224,6 +237,13 @@ public class AuthService {
                     throw e;
                 }
             }
+        }
+    }
+
+    // The flows of a login with a wrong password have no email: their tries are of nobody
+    private void manyTries(String flowEmail, String clientAddress) {
+        if (!flowEmail.equals(NO_EMAIL)) {
+            events.manyCodeTries(flowEmail, clientAddress);
         }
     }
 

@@ -31,10 +31,15 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: 'true'
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: 'true'
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: 'true'
+      # The security log goes to a file a day in the logs folder, kept 90 days. Added to the profiles of
+      # SPRING_PROFILES_ACTIVE in auth.env, not in their place
+      SPRING_PROFILES_INCLUDE: security-log-file
     volumes:
       # Client secrets of Google and Microsoft, one file each: see SECRETS_DIR in .env.example
       # z: lets the container read the folder where SELinux is on
       - '${SECRETS_DIR:-./secrets}:/run/secrets/squirrelauth:ro,z'
+      # The security log: see LOGS_DIR in .env.example. The container's user 1002 must be able to write to it
+      - '${LOGS_DIR:-./logs}:/logs:z'
       # Own mail texts (see APP_MAIL_TEMPLATES in auth.env.example):
       #- './mail:/mail:ro'
 
@@ -166,8 +171,10 @@ services:
         file="/backups/$$(basename "$${1:?give the name of a copy in the backup folder}")"
         gzip -t "$$file"
         # Emptied first: tables a newer server added would stay and break its next update.
-        # One transaction: a copy that fails to load leaves the database as it was
-        { echo 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'; gunzip -c "$$file"; } \
+        # One transaction: a copy that fails to load leaves the database as it was.
+        # The copy has older session numbers, and Redis keeps the sessions ended after it: raising every number ends them all
+        { echo 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'; gunzip -c "$$file"
+          echo 'UPDATE public.users SET session_generation = session_generation + 1;'; } \
           | psql -q -v ON_ERROR_STOP=1 --single-transaction >/dev/null
         echo "Restored $$file"
         SCRIPT

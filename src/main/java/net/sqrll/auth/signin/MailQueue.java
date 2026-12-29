@@ -26,7 +26,7 @@ public class MailQueue {
     private final Executor executor;
     private final Duration slowWait;
 
-    public MailQueue(JavaMailSender mailSender, RateLimiter rateLimiter, @Qualifier("mail") Executor executor,
+    public MailQueue(JavaMailSender mailSender, RateLimiter rateLimiter, @Qualifier("background") Executor executor,
                      @Value("${app.mail.queue.slow-wait}") Duration slowWait) {
         this.mailSender = mailSender;
         this.rateLimiter = rateLimiter;

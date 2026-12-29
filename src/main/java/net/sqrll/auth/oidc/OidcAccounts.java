@@ -119,8 +119,9 @@ public class OidcAccounts {
         return identities.findByUserId(userId).stream().map(UserIdentity::getProvider).collect(Collectors.toSet());
     }
 
-    public void disconnect(UUID userId, String provider) {
-        identities.deleteByUserIdAndProvider(userId, provider);
+    /** Whether the provider was connected until now. */
+    public boolean disconnect(UUID userId, String provider) {
+        return identities.deleteByUserIdAndProvider(userId, provider) > 0;
     }
 
     private static boolean isNoSubject(String subject) {

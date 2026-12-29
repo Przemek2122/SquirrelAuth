@@ -8,4 +8,5 @@ Your code: '{code}'.
 
 The code is valid for 10 minutes.
 
-If this wasn't you, ignore this email.
+This code is sent only after the right password. If this wasn't you, someone knows your password:
+change it now at {frontend-url}/reset.html

@@ -23,6 +23,7 @@ All numbers of limits and lifetimes below are the defaults of `application.prope
 | GET | `/api/auth/oidc/{provider}/callback` | None | The provider sends the browser back here: answers the token cookie, or connects the account |
 | GET | `/api/auth/connections` | Token | Which providers the user can sign in through |
 | POST | `/api/auth/connections/{provider}/disconnect` | Token | Remove the sign-in through a provider from the account |
+| GET | `/api/auth/activity` | Token | What happened to the account lately: sign-ins, password changes, sign-outs, connected providers |
 | GET | `/api/auth/me` | Token | The signed-in user |
 | POST | `/api/auth/refresh_with_bearer` | Token in the `Authorization` header | Replace the token by a new one |
 | POST | `/api/auth/logout` | Token | End the session of the sent token |
@@ -534,6 +535,44 @@ Limits: the user limit.
 | 403 | Signed in by the cookie without the `X-XSRF-TOKEN` header, see [CSRF](#csrf) |
 | 404 | The provider is not set up on this server and the user has not connected it |
 | 429 | User limit reached. Header `Retry-After: 60` |
+
+### GET /api/auth/activity
+
+The latest sign-ins and security events of the signed-in user's account, so the owner can notice what they did not do,
+a page at a time. Request: no body.
+
+| Parameter | Type | Required | Constraints |
+|---|---|---|---|
+| `limit` (query) | integer | No | 1 to 50; 20 when not sent |
+| `before` (query) | string | No | The `next` of an earlier answer: the page after that one. Not sent: the newest events |
+
+Response:
+
+```json
+{ "events": [ { "event": "signed_in", "provider": "google", "client": "203.0.113.10", "user_agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0", "time": "2000-01-01T12:00:00Z" } ], "next": "MjAwMC0wMS0wMVQxMjowMDowMFogMGI5ZjNjMWUtNmQwYS00YzU4LTlhNTEtMmY2ZjBmMWY3YTEw" }
+```
+
+| Field | Type | Constraints |
+|---|---|---|
+| `events` | array | At most `limit`, newest first; empty when there is none. Events older than 90 days are removed |
+| `next` | string or `null` | Send it as `before` for the older events; `null` when there are none. Events that come later do not move the pages |
+| `events[].event` | string | `signed_in` (`login_finish`, or a sign-in through a provider; not a token refresh), `password_changed`, `logout_all`, `provider_connected`, `provider_joined` (a first sign-in through the provider joined the account of its email), `provider_disconnected` or `copied_token` (a copy of a replaced token was used, and its session was ended) |
+| `events[].provider` | string or `null` | `google` or `microsoft` for the three provider events and a sign-in through a provider, another name only for a provider the server no longer has; `null` for the others, a sign-in with password and code too |
+| `events[].client` | string | The client address that caused it: an IPv4 or IPv6 address, at most 45 characters |
+| `events[].user_agent` | string or `null` | The `User-Agent` header of that request, cut to 255 characters; `null` when it had none or an empty one |
+| `events[].time` | string | ISO 8601 in UTC |
+
+A `copied_token` event also sends a mail to the address of the account.
+
+Limits: the user limit.
+
+| Status | Meaning |
+|---|---|
+| 200 | The list |
+| 400 | `limit` is not a whole number from 1 to 50, or `before` is not a `next` of this endpoint |
+| 401 | No working token |
+| 429 | User limit reached. Header `Retry-After: 60` |
+| 500 | Redis or the database cannot be reached |
 
 ### GET /api/auth/me
 

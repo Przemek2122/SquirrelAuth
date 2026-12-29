@@ -77,11 +77,12 @@ flowchart LR
     Browser -->|sign-up, login| Proxy[Reverse proxy, HTTPS]
     ServiceBackend -->|introspect token| Proxy
     Proxy -->|/api| Auth[Auth server, Spring Boot]
-    Auth -->|users| Postgres[(PostgreSQL)]
+    Auth -->|users, security events| Postgres[(PostgreSQL)]
+    Auth -->|security log, a file a day, 90 days| SecurityLog[logs folder]
     Backup[Backup container] -->|daily copy| Postgres
     Heartbeat[Heartbeat container] -->|good copy or fail, every 5 minutes| Healthchecks[Healthchecks.io]
     Auth -->|tokens, sign-in flows, rate limits| Redis[(Redis)]
-    Auth -->|sign-up, login, reset and connected-provider mails, after the answer| SMTP[SMTP]
+    Auth -->|sign-up, login, reset, connected-provider and copied-token mails, after the answer| SMTP[SMTP]
     Auth -->|OIDC| Providers[Google, Microsoft]
 ```
 

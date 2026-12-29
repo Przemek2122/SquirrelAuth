@@ -17,6 +17,8 @@ Project development is accelerated with AI.
 | Logout of one or all sessions; a disabled account is signed out | Done |
 | Rate limits on every endpoint: per client address, plus email or provider; per signed-in user alone | Done |
 | Mails sent after the answer, so their time and errors show nothing; a mail limit per client address and one for the whole service | Done |
+| Security events: sign-ins, password changes, sign-outs everywhere, connected providers and copied tokens on the account page (Recent activity) with address and browser, a mail for a copied token, and a security log file; 90 days | Done |
+| A database restore signs every user out, so sessions ended after the copy do not work again | Done |
 | Google and Microsoft login (OIDC), connect and disconnect on the account page | Done |
 | Integration tests of all parts above, Redis and database outages included | Done |
 | Daily database backup, each copy checked | Done |
@@ -31,9 +33,12 @@ Project development is accelerated with AI.
 | Introspection for other services, SQRLL integration | Planned |
 | Short-lived JWT for other services (optional) | Planned |
 | Sentry error reporting | Planned |
+| A limit on password hashes computed at once (each takes 19 MiB), so many sign-ins at once cannot use up the memory | Planned |
+| The auth server connects to the database with its own role, not the PostgreSQL superuser | Planned |
 | Documentation on GitHub Pages: the Documentation page of the example frontend with only the documents, published by a workflow on each change to them | Planned |
 | "Set a password" on the account page, through the mailed code of a password reset to the account's own email | Planned |
 | Email change, only with a code to the old address and one to the new, a mail to the old address after it, and every other session ended | Planned |
+| Smart IP banning: how it decides is still to be designed | Planned |
 
 ## Known bugs
 

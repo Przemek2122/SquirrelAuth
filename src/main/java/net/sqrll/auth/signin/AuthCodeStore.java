@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 @Component
@@ -99,12 +100,18 @@ public class AuthCodeStore {
 
     /** As above, and the flow must have been started under this session generation of the account. */
     public boolean verifyCode(Purpose purpose, String flowId, String email, int sessionGeneration, String code) {
+        return verifyCode(purpose, flowId, email, sessionGeneration, code, flowEmail -> { });
+    }
+
+    /** As above; manyTries gets the email of the flow once, with the try after which its new codes are longer. */
+    public boolean verifyCode(Purpose purpose, String flowId, String email, int sessionGeneration, String code,
+                              Consumer<String> manyTries) {
         String key = flowId != null && FLOW_ID.matcher(flowId).matches() ? key(purpose, flowId) : null;
         StoredFlow stored = key != null ? StoredFlow.parse(redis.opsForValue().get(key)) : null;
         // Counted before the code is compared, so requests sent at once cannot get more tries
         long tries = stored != null ? redis.opsForValue().increment(triesKey(key)) : 0;
 
-        boolean compared = stored != null && tries <= MAX_TRIES && countTryAndCheckIsStillCompared(stored.email(), code);
+        boolean compared = stored != null && tries <= MAX_TRIES && countTryAndCheckIsStillCompared(stored.email(), code, manyTries);
         // Always one hash match, the slow part, whether a flow is stored or not
         boolean hashMatches = encoder.matches(code.toUpperCase(Locale.ROOT), compared ? stored.codeHash() : dummyHash);
         boolean matches = compared && hashMatches && stored.isOf(email, sessionGeneration);
@@ -120,9 +127,12 @@ public class AuthCodeStore {
     }
 
     // A short code of a flow started before the email got many tries is not compared any more
-    private boolean countTryAndCheckIsStillCompared(String flowEmail, String code) {
+    private boolean countTryAndCheckIsStillCompared(String flowEmail, String code, Consumer<String> manyTries) {
         // Counted first, so short codes sent at once are not all compared
         long triesOfEmail = countTry(flowEmail);
+        if (triesOfEmail == WRONG_TRIES_BEFORE_LONG_CODE) {
+            manyTries.accept(flowEmail);
+        }
         return code.length() >= LONG_CODE_LENGTH || triesOfEmail <= WRONG_TRIES_BEFORE_LONG_CODE;
     }
 

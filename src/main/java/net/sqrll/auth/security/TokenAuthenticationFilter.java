@@ -4,6 +4,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import net.sqrll.auth.activity.Client;
+import net.sqrll.auth.activity.SecurityEvents;
 import net.sqrll.auth.signin.TokenStore;
 import net.sqrll.auth.signin.TokenStore.Session;
 import net.sqrll.auth.user.UserRepository;
@@ -20,6 +22,7 @@ import java.util.UUID;
 import java.util.Set;
 import java.io.IOException;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Signs a request in by its token: from the Authorization header, else from the cookie. The principal is the user's id.
@@ -35,9 +38,12 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
     private final RateLimiter rateLimiter;
     private final RateLimitProperties limits;
     private final UserRepository users;
+    private final SecurityEvents events;
 
-    TokenAuthenticationFilter(TokenStore tokens, RateLimiter rateLimiter, RateLimitProperties limits, UserRepository users) {
+    TokenAuthenticationFilter(TokenStore tokens, RateLimiter rateLimiter, RateLimitProperties limits, UserRepository users,
+                              SecurityEvents events) {
         this.users = users;
+        this.events = events;
         this.tokens = tokens;
         this.rateLimiter = rateLimiter;
         this.limits = limits;
@@ -71,7 +77,8 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
         String bearer = bearerToken(request);
         String token = bearer != null ? bearer : cookieToken(request);
         // The account is read for every request, so a disabled account and "log out everywhere" work at once
-        Optional<Session> session = tokens.find(token).filter(found -> users.findById(found.userId())
+        Consumer<UUID> whenCopied = userId -> events.copiedToken(userId, Client.of(request));
+        Optional<Session> session = tokens.find(token, whenCopied).filter(found -> users.findById(found.userId())
                 .filter(user -> user.acceptsSessionOf(found.generation())).isPresent());
         if (session.isEmpty()) {
             filterChain.doFilter(request, response);

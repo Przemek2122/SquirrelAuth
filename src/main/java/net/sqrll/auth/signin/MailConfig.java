@@ -9,12 +9,13 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 @Configuration
 public class MailConfig {
 
+    // Work done after the request has its answer: mails, and the account lookup of the security log
     @Bean
-    @Qualifier("mail")
-    ThreadPoolTaskExecutor mailExecutor(@Value("${app.mail.queue.threads}") int threads,
+    @Qualifier("background")
+    ThreadPoolTaskExecutor backgroundExecutor(@Value("${app.mail.queue.threads}") int threads,
                                         @Value("${app.mail.queue.capacity}") int capacity) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setThreadNamePrefix("mail-");
+        executor.setThreadNamePrefix("background-");
         executor.setCorePoolSize(threads);
         executor.setMaxPoolSize(threads);
         executor.setQueueCapacity(capacity);

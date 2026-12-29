@@ -19,5 +19,5 @@ public interface UserIdentityRepository extends JpaRepository<UserIdentity, UUID
     @Transactional
     @Modifying
     @Query("delete from UserIdentity identity where identity.userId = :userId and identity.provider = :provider")
-    void deleteByUserIdAndProvider(UUID userId, String provider);
+    int deleteByUserIdAndProvider(UUID userId, String provider);
 }
