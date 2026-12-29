@@ -5,6 +5,7 @@ import net.sqrll.auth.signin.AuthCodeStore;
 import net.sqrll.auth.signin.AuthCodeStore.Flow;
 import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -62,11 +64,19 @@ class RegistrationTest {
     PasswordEncoder encoder;
     @Autowired
     AuthCodeStore codes;
+    @Autowired
+    StringRedisTemplate redis;
     @MockitoBean
     JavaMailSender mailSender;
 
     // Of the last start; sent with every finish
     private Cookie flowCookie;
+
+    // The mail limit counts per client address alone, and every request here comes from the same one
+    @BeforeEach
+    void resetMailLimit() {
+        redis.delete(redis.keys("mail:*"));
+    }
 
     @Test
     void correctCodeCreatesAccount() throws Exception {

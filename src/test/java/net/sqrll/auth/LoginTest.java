@@ -22,6 +22,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -58,6 +59,7 @@ import static org.hamcrest.Matchers.matchesPattern;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -234,6 +236,17 @@ class LoginTest {
         loginStart("wrong-password@example.com", "not-the-password");
 
         verify(mailSender, never()).send(any(SimpleMailMessage.class));
+    }
+
+    // Only a right password sends a mail: an error of the mail server must not show it was right
+    @Test
+    void rightPasswordIsAnsweredTheSameWhenTheMailCannotBeSent() throws Exception {
+        account("mail-down@example.com");
+        doThrow(new MailSendException("down")).when(mailSender).send(any(SimpleMailMessage.class));
+
+        loginStart("mail-down@example.com", PASSWORD);
+
+        verify(mailSender).send(any(SimpleMailMessage.class));
     }
 
     // The password must be needed too: a code somebody guessed is not enough

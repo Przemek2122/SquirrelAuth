@@ -1,25 +1,21 @@
 package net.sqrll.auth;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+import org.springframework.context.annotation.Primary;
 
+import java.util.concurrent.Executor;
+
+/** The containers, and mails sent before the answer, so a test can check them right after its request. */
 @TestConfiguration(proxyBeanMethods = false)
-class TestcontainersConfiguration {
+class TestcontainersConfiguration extends ContainersConfiguration {
 
     @Bean
-    @ServiceConnection
-    PostgreSQLContainer postgresContainer() {
-        return new PostgreSQLContainer(DockerImageName.parse("postgres:19"));
-    }
-
-    @Bean
-    @ServiceConnection(name = "redis")
-    GenericContainer<?> redisContainer() {
-        return new GenericContainer<>(DockerImageName.parse("redis:8.6")).withExposedPorts(6379);
+    @Primary
+    @Qualifier("mail")
+    Executor mailRightAway() {
+        return Runnable::run;
     }
 
 }

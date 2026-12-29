@@ -59,6 +59,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.rate-limit.reset.window=" + RateLimitTest.RESET_WINDOW + "s",
         "app.rate-limit.reset_verify.window=" + RateLimitTest.RESET_VERIFY_WINDOW + "s",
         "app.rate-limit.global.window=" + RateLimitTest.GLOBAL_WINDOW + "s",
+        "app.rate-limit.mail.limit=" + RateLimitTest.MAIL_LIMIT,
+        "app.rate-limit.mail.window=" + RateLimitTest.MAIL_WINDOW + "s",
+        "app.rate-limit.mail_sent.limit=" + RateLimitTest.MAIL_SENT_LIMIT,
+        "app.rate-limit.mail_sent.window=" + RateLimitTest.MAIL_SENT_WINDOW + "s",
 })
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -71,6 +75,10 @@ class RateLimitTest {
     static final int RESET_VERIFY_LIMIT = 7;
     // Above the number of requests any endpoint test sends, so only the global tests reach it
     static final int GLOBAL_LIMIT = 20;
+    // Above the starts any other test sends from one address
+    static final int MAIL_LIMIT = 9;
+    // Above the mails any other test sends
+    static final int MAIL_SENT_LIMIT = 8;
 
     // In seconds, a minute apart, and all shorter than the 10 minutes a mailed code is kept in the same Redis
     static final int REGISTER_WINDOW = 60;
@@ -80,6 +88,8 @@ class RateLimitTest {
     static final int GLOBAL_WINDOW = 300;
     static final int RESET_WINDOW = 360;
     static final int RESET_VERIFY_WINDOW = 420;
+    static final int MAIL_WINDOW = 480;
+    static final int MAIL_SENT_WINDOW = 540;
 
     private static final String CLIENT = "203.0.113.10";
     private static final String OTHER_CLIENT = "203.0.113.20";
@@ -258,6 +268,32 @@ class RateLimitTest {
         call(endpoint, CLIENT, "Limited@EXAMPLE.com").andExpect(status().isTooManyRequests());
     }
 
+    // A new email for each request must not get around it
+    @Test
+    void mailLimitCountsTheStartsOfOneClientForEveryEmail() throws Exception {
+        List<Endpoint> starts = List.of(Endpoint.REGISTER_START, Endpoint.LOGIN_START, Endpoint.RESET_START);
+        for (int request = 1; request <= MAIL_LIMIT; request++) {
+            call(starts.get(request % starts.size()), CLIENT, "mail-" + request + "@example.com")
+                    .andExpect(status().isAccepted());
+        }
+
+        call(Endpoint.REGISTER_START, CLIENT, "mail-last@example.com")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", String.valueOf(MAIL_WINDOW)));
+        call(Endpoint.REGISTER_START, OTHER_CLIENT, "mail-last@example.com").andExpect(status().isAccepted());
+    }
+
+    // The answer stays the same: only the mail is left out
+    @Test
+    void mailsOverTheLimitOfTheServiceAreNotSent() throws Exception {
+        for (int request = 1; request <= MAIL_SENT_LIMIT + 1; request++) {
+            call(Endpoint.REGISTER_START, "203.0.113." + (100 + request), "sent-" + request + "@example.com")
+                    .andExpect(status().isAccepted());
+        }
+
+        verify(mailSender, times(MAIL_SENT_LIMIT)).send(any(SimpleMailMessage.class));
+    }
+
     @Test
     void globalLimitRejectsFurtherRequestsToEveryEndpoint() throws Exception {
         for (int request = 1; request <= GLOBAL_LIMIT; request++) {
@@ -377,7 +413,7 @@ class RateLimitTest {
         List<Long> expiries = redis.keys("*").stream().map(redis::getExpire).toList();
         assertThat(expiries).as("seconds until each Redis key expires").allMatch(seconds -> seconds > 0);
         for (int window : List.of(REGISTER_WINDOW, REGISTER_VERIFY_WINDOW, LOGIN_WINDOW, LOGIN_VERIFY_WINDOW, RESET_WINDOW,
-                RESET_VERIFY_WINDOW, GLOBAL_WINDOW)) {
+                RESET_VERIFY_WINDOW, GLOBAL_WINDOW, MAIL_WINDOW, MAIL_SENT_WINDOW)) {
             assertThat(expiries).as("a counter that expires after %s seconds", window)
                     .anyMatch(seconds -> seconds > window - 30 && seconds <= window);
         }
