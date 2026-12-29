@@ -53,6 +53,7 @@ function connectLink(provider) {
 function disconnectButton(provider) {
   const button = document.createElement("button");
   button.type = "button";
+  button.className = "caution";
   button.textContent = "Disconnect now";
   button.addEventListener("click", async () => {
     if (button.disabled) return;
@@ -80,6 +81,7 @@ if (new URLSearchParams(location.search).get("oidc") === "failed") {
 }
 
 call("/me").then(answer => {
+  showNav(answer);
   state.removeAttribute("aria-busy");
   if (answer.status === 200) {
     document.getElementById("email").textContent = answer.body.email;

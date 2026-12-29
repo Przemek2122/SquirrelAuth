@@ -64,16 +64,25 @@ input {
   background: var(--panel); color: var(--text); border: 1px solid var(--field-border); border-radius: .35rem; font: inherit;
 }
 input:focus { border-color: var(--accent); outline: none; }
+/* Every button: its colour (--tint) as text and outline, a fifth of it behind, two fifths under the pointer */
 button {
+  --tint: var(--accent);
   margin-top: .75rem; padding: .5rem 1.1rem; font: inherit; font-weight: 600; cursor: pointer;
-  color: var(--bg); background: var(--accent); border: 0; border-radius: .35rem;
+  color: var(--tint); background: color-mix(in srgb, var(--tint) 20%, transparent); border: 1px solid var(--tint);
+  border-radius: .35rem;
 }
 /* The menu entry of DEBUG INFO; here, because the style check wants it above button:hover */
 nav button { margin: 0; padding: .3rem .9rem; border: 0; border-radius: .35rem; background: none; color: var(--muted); font: inherit; font-weight: 400; cursor: pointer; }
-button:hover { filter: brightness(1.1); }
+button:hover { background: color-mix(in srgb, var(--tint) 40%, transparent); }
 button:disabled { opacity: .6; cursor: default; }
 
-button.plain { margin-left: .5rem; font-weight: 400; color: var(--accent); background: none; }
+button.plain { margin-left: .5rem; }
+/* Ends a session: a soft red */
+.soft-danger { --tint: color-mix(in srgb, var(--error) 45%, var(--muted)); }
+/* Takes something away: orange */
+.caution { --tint: color-mix(in srgb, var(--warn) 70%, var(--muted)); }
+#actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: .75rem; }
+#actions > * { margin: 0; }
 
 form { margin: 1.25rem 0; padding: .25rem 1rem 1rem; border: 1px solid var(--border); border-radius: .5rem; }
 form [role="status"] { margin: .75rem 0 0; }
@@ -159,10 +168,14 @@ nav button[aria-expanded="true"] { color: var(--bg); background: var(--code); }
 /* Connected accounts on the Account page: the state, then what can be done about it */
 #connections { align-items: center; }
 #connections dd { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.2rem; }
+/* Connect now is a link, so it gets the look of a button here */
 #connections button, #connections a:any-link {
-  margin: 0; padding: .3rem .8rem; border: 1px solid var(--field-border); border-radius: .35rem;
-  background: none; color: var(--accent); font-size: .9rem; font-weight: 600;
+  margin: 0; padding: .3rem .8rem; border: 1px solid var(--tint, var(--accent)); border-radius: .35rem;
+  background: color-mix(in srgb, var(--tint, var(--accent)) 20%, transparent); color: var(--tint, var(--accent));
+  font-size: .9rem; font-weight: 600; text-decoration: none;
 }
+#connections a:any-link:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+#connections button:hover { background: color-mix(in srgb, var(--tint) 40%, transparent); }
 .connected { color: var(--ok); }
 
 /* The flowchart drawn from a Mermaid block of the shown file */
@@ -173,3 +186,16 @@ figure.table { margin: 1rem 0; padding: .75rem; background: var(--panel); }
 .diagram .edge { fill: none; stroke: var(--muted); stroke-width: 1.3; }
 .diagram .arrow { fill: var(--muted); }
 .diagram .edge-text { fill: var(--muted); font-size: 12px; paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
+
+/* Buttons, and links that look like them, lift a little under the pointer; the menu keeps its quiet look */
+:is(button, a.provider, #connections a):where(:not(nav *, :disabled)) {
+  transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease, border-color .15s ease;
+}
+:is(button, a.provider, #connections a):where(:not(nav *, :disabled)):hover {
+  transform: translateY(-2px); box-shadow: 0 6px 16px rgb(0 0 0 / 40%);
+}
+:is(button, a.provider, #connections a):where(:not(nav *, :disabled)):active { transform: none; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  :is(button, a.provider, #connections a):where(:not(nav *, :disabled)) { transition: none; }
+  :is(button, a.provider, #connections a):where(:not(nav *, :disabled)):hover { transform: none; }
+}

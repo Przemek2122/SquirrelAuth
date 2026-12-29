@@ -10,10 +10,12 @@
 <title>Documentation</title>
 </head>
 <body class="wide">
-<nav><a class="brand" href="index.html"><img src="logo.png" alt="SquirrelAuth" width="24" height="24"></a><a href="register.html">Register</a><a href="index.html">Log in</a><a href="account.html">Account</a><a href="docs.html" aria-current="page">Documentation</a><a href="api.html">API</a></nav>
+<nav><a class="brand" href="index.html"><img src="logo.png" alt="SquirrelAuth" width="24" height="24"></a><a href="register.html" data-signed-out hidden>Register</a><a href="index.html" data-signed-out hidden>Log in</a><a href="account.html" data-signed-in hidden>Account</a><a href="docs.html" aria-current="page">Documentation</a><a href="api.html">API</a></nav>
 <p class="note">Shown from <code id="doc-file">README.md</code>, so this page always matches that file.</p>
 <article id="doc" class="doc" aria-busy="true">Loading the documentation…</article>
+<script src="api.js"></script>
 <script src="api-doc.js"></script>
+<script src="nav.js"></script>
 <script src="debug.js"></script>
 </body>
 </html>
