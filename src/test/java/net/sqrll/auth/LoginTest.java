@@ -7,12 +7,15 @@ import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -58,6 +61,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockingDetails;
@@ -81,6 +85,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
+@ExtendWith(OutputCaptureExtension.class)
 class LoginTest {
     // Above the number of requests of any other test, so only the limit tests reach it
     static final int USER_LIMIT = 8;
@@ -1074,6 +1079,73 @@ class LoginTest {
         me(other).andExpect(status().isOk());
     }
 
+    // The owner sees where each sign-in came from; there are many, so the security log does not get them
+    @Test
+    void signInIsRecordedWithTheAddressAndBrowser(CapturedOutput log) throws Exception {
+        UUID id = account("signed-in-event@example.com").getId();
+        Cookie flow = loginStart("signed-in-event@example.com", PASSWORD);
+
+        finishFrom("203.0.113.44", "Mozilla/5.0 (Windows NT 10.0) Firefox/140.0", "signed-in-event@example.com", flow)
+                .andExpect(status().isOk());
+
+        assertThat(database.queryForList("SELECT event || ' ' || client || ' ' || user_agent FROM security_events "
+                + "WHERE user_id = ?", String.class, id))
+                .containsExactly("SIGNED_IN 203.0.113.44 Mozilla/5.0 (Windows NT 10.0) Firefox/140.0");
+        assertThat(log.getOut()).doesNotContain("event=signed_in");
+    }
+
+    // Guesses from many addresses: each sends one wrong code, so no limit stops them
+    @Test
+    void manyWrongCodesAreLoggedOnceWithTheUser(CapturedOutput log) throws Exception {
+        UUID id = account("many-wrong-codes@example.com").getId();
+
+        wrongCodeFromManyAddresses("many-wrong-codes@example.com", PASSWORD);
+
+        assertThat(log.getOut()).containsOnlyOnce("event=many_code_tries")
+                .contains("event=many_code_tries user=" + id + " client=203.0.113.125");
+    }
+
+    // Such a flow has no email: its code never works, and its tries are of nobody
+    @Test
+    void wrongCodesOfLoginsWithAWrongPasswordAreNotLogged(CapturedOutput log) throws Exception {
+        account("wrong-password-codes@example.com");
+
+        wrongCodeFromManyAddresses("wrong-password-codes@example.com", "not-the-password");
+
+        assertThat(log.getOut()).doesNotContain("event=many_code_tries");
+    }
+
+    // The column holds 255 characters: a longer header must not stop the event from being saved
+    @Test
+    void userAgentIsCutTo255CharactersAndMayBeMissing() throws Exception {
+        UUID id = account("user-agent-length@example.com").getId();
+        String longest = "Mozilla/5.0 " + "x".repeat(288);
+        finishFrom("203.0.113.45", longest, "user-agent-length@example.com",
+                loginStart("user-agent-length@example.com", PASSWORD)).andExpect(status().isOk());
+        finishFrom("203.0.113.46", null, "user-agent-length@example.com",
+                loginStart("user-agent-length@example.com", PASSWORD)).andExpect(status().isOk());
+
+        assertThat(database.queryForList("SELECT coalesce(user_agent, 'none') FROM security_events WHERE user_id = ? "
+                + "ORDER BY created_at", String.class, id)).containsExactly(longest.substring(0, 255), "none");
+    }
+
+    @Test
+    void logoutAllIsRecordedForTheOwner(CapturedOutput log) throws Exception {
+        Cookie token = signIn("logout-all-event@example.com");
+        UUID id = users.findByEmail("logout-all-event@example.com").orElseThrow().getId();
+
+        // The client writes this header: it is kept for the owner, never in the log
+        mockMvc.perform(post("/api/auth/logout_all").contextPath("/api").cookie(token, csrf).header(CSRF_HEADER, csrf.getValue())
+                        .header(HttpHeaders.USER_AGENT, "Unusual-Agent/1.0 (marker)"))
+                .andExpect(status().isNoContent());
+
+        assertThat(eventsOf(id)).containsExactly("SIGNED_IN 127.0.0.1", "LOGOUT_ALL 127.0.0.1");
+        assertThat(database.queryForObject("SELECT user_agent FROM security_events WHERE user_id = ? AND event = 'LOGOUT_ALL'",
+                String.class, id)).isEqualTo("Unusual-Agent/1.0 (marker)");
+        assertThat(log.getOut()).contains("event=logout_all user=" + id + " provider=null client=127.0.0.1")
+                .doesNotContain("Unusual-Agent");
+    }
+
     @Test
     void userSignsInAgainAfterLogoutAll() throws Exception {
         logout("logout_all", signIn("logout-all-again@example.com")).andExpect(status().isNoContent());
@@ -1143,6 +1215,28 @@ class LoginTest {
         me(replacement).andExpect(status().isUnauthorized());
     }
 
+    // Whoever holds the new token is told: the copy may be theirs, or someone else's
+    @Test
+    void copiedTokenIsRecordedAndMailedOnce(CapturedOutput log) throws Exception {
+        Cookie token = signIn("copied-event@example.com");
+        UUID id = users.findByEmail("copied-event@example.com").orElseThrow().getId();
+        endSoon(token.getValue());
+        me(token).andExpect(cookie().exists(TOKEN));
+        TokenStoreTest.endExtraTime(redis, token.getValue());
+        clearInvocations(mailSender);
+
+        me(token).andExpect(status().isUnauthorized());
+        // The session is gone now: a second use of the copy tells nobody again
+        me(token).andExpect(status().isUnauthorized());
+
+        assertThat(eventsOf(id)).containsExactly("SIGNED_IN 127.0.0.1", "COPIED_TOKEN 127.0.0.1");
+        assertThat(log.getOut()).containsOnlyOnce("event=copied_token user=" + id + " provider=null client=127.0.0.1");
+        var mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender).send(mail.capture());
+        assertThat(mail.getValue().getTo()).containsExactly("copied-event@example.com");
+        assertThat(mail.getValue().getSubject()).isEqualTo("A session was ended");
+    }
+
     // Spring's own logout would answer here, remove the CSRF cookie and leave the token working
     @Test
     void springsOwnLogoutIsOff() throws Exception {
@@ -1193,6 +1287,46 @@ class LoginTest {
             me(token).andExpect(status().isOk());
         }
         me(token).andExpect(status().isTooManyRequests());
+    }
+
+    // login_finish of the last login_start, from that address and with that User-Agent header (none when null)
+    private ResultActions finishFrom(String address, String userAgent, String email, Cookie flow) throws Exception {
+        MockHttpServletRequestBuilder request = post("/api/auth/email/login_finish").contextPath("/api")
+                .with(from(address))
+                .cookie(flow)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"email": "%s", "code": "%s"}
+                        """.formatted(email, lastFlow.get().code()));
+        if (userAgent != null) {
+            request.header(HttpHeaders.USER_AGENT, userAgent);
+        }
+        return mockMvc.perform(request);
+    }
+
+    // 26 logins, each from its own address with one wrong code: the 25th makes the codes of the email longer
+    private void wrongCodeFromManyAddresses(String email, String password) throws Exception {
+        for (int attempt = 1; attempt <= 26; attempt++) {
+            String address = "203.0.113." + (100 + attempt);
+            Cookie flow = mockMvc.perform(post("/api/auth/email/login_start").contextPath("/api").with(from(address))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"email": "%s", "password": "%s"}
+                                    """.formatted(email, password)))
+                    .andExpect(status().isAccepted())
+                    .andReturn().getResponse().getCookie(LOGIN_FLOW);
+            mockMvc.perform(post("/api/auth/email/login_finish").contextPath("/api").with(from(address)).cookie(flow)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"email": "%s", "code": "%s"}
+                                    """.formatted(email, differentFrom(lastFlow.get().code()))))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    private List<String> eventsOf(UUID userId) {
+        return database.queryForList("SELECT event || ' ' || client FROM security_events WHERE user_id = ? ORDER BY created_at",
+                String.class, userId);
     }
 
     private AppUser account(String email) {

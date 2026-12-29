@@ -133,5 +133,6 @@ class MailTextsTest {
         Files.writeString(folder.resolve("reset-no-account.txt"), "Reset password\n\nNo account\n");
         Files.writeString(folder.resolve("reset-done.txt"), "Password changed\n\nChanged\n");
         Files.writeString(folder.resolve("oidc-joined.txt"), "New sign-in\n\nJoined {provider}\n");
+        Files.writeString(folder.resolve("session-copied.txt"), "A session was ended\n\nCopied\n");
     }
 }

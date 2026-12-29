@@ -455,6 +455,47 @@ class OidcLoginTest {
         mockMvc.perform(get("/auth/me").cookie(token)).andExpect(status().isOk());
     }
 
+    // The browser that came back from the provider is the one that signed in
+    @Test
+    void signInThroughAProviderIsRecordedWithIt() throws Exception {
+        Started started = start(GOOGLE);
+        answerFor(started, "code-signed-in-event", "sub-signed-in-event", "signed-in-event@gmail.com", claims -> { });
+
+        signedIn(mockMvc.perform(get("/auth/oidc/google/callback").cookie(started.flow())
+                        .param("code", "code-signed-in-event").param("state", started.state())
+                        .header(HttpHeaders.USER_AGENT, "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) Safari/605.1"))
+                .andReturn().getResponse());
+
+        UUID id = users.findByEmail("signed-in-event@gmail.com").orElseThrow().getId();
+        assertThat(database.queryForList("SELECT event || ' ' || provider || ' ' || client || ' ' || user_agent "
+                + "FROM security_events WHERE user_id = ?", String.class, id))
+                .containsExactly("SIGNED_IN google 127.0.0.1 Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) Safari/605.1");
+    }
+
+    // The owner can see each on the account page, and they are in the security log
+    @Test
+    void joinConnectAndDisconnectAreRecordedForTheOwner(CapturedOutput log) throws Exception {
+        AppUser joined = account("joined-event@gmail.com");
+        signedIn(signIn(GOOGLE, "sub-joined-event", "joined-event@gmail.com", claims -> { }));
+        AppUser owner = account("events@elsewhere.example");
+        Cookie token = connected("events@elsewhere.example", MICROSOFT, "sub-events");
+        Cookie csrf = csrfOf(token);
+
+        // The second removes nothing, so it records nothing
+        for (int request = 0; request < 2; request++) {
+            mockMvc.perform(post("/auth/connections/microsoft/disconnect").cookie(token, csrf).header(CSRF_HEADER, csrf.getValue()))
+                    .andExpect(status().isNoContent());
+        }
+
+        assertThat(eventsOf(joined)).containsExactly("PROVIDER_JOINED google 127.0.0.1", "SIGNED_IN google 127.0.0.1");
+        assertThat(eventsOf(owner)).containsExactly("PROVIDER_CONNECTED microsoft 127.0.0.1",
+                "PROVIDER_DISCONNECTED microsoft 127.0.0.1");
+        assertThat(log.getOut())
+                .contains("event=provider_joined user=" + joined.getId() + " provider=google client=127.0.0.1")
+                .contains("event=provider_connected user=" + owner.getId() + " provider=microsoft client=127.0.0.1")
+                .containsOnlyOnce("event=provider_disconnected user=" + owner.getId() + " provider=microsoft client=127.0.0.1");
+    }
+
     @Test
     void disconnectLeavesTheOtherProviderAndOtherUsers() throws Exception {
         account("keeps-one@elsewhere.example");
@@ -965,6 +1006,11 @@ class OidcLoginTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         return com.jayway.jsonpath.JsonPath.read(body, "$.email");
+    }
+
+    private List<String> eventsOf(AppUser user) {
+        return database.queryForList("SELECT event || ' ' || provider || ' ' || client FROM security_events "
+                + "WHERE user_id = ? ORDER BY created_at", String.class, user.getId());
     }
 
     private int identitiesOf(String email) {

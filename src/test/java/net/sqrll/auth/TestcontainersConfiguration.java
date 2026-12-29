@@ -7,14 +7,14 @@ import org.springframework.context.annotation.Primary;
 
 import java.util.concurrent.Executor;
 
-/** The containers, and mails sent before the answer, so a test can check them right after its request. */
+/** The containers, and work meant for after the answer (mails, the security log) done before it, so a test can check it right away. */
 @TestConfiguration(proxyBeanMethods = false)
 class TestcontainersConfiguration extends ContainersConfiguration {
 
     @Bean
     @Primary
-    @Qualifier("mail")
-    Executor mailRightAway() {
+    @Qualifier("background")
+    Executor rightAway() {
         return Runnable::run;
     }
 

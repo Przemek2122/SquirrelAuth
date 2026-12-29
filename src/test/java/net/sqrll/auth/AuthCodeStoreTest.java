@@ -215,6 +215,19 @@ class AuthCodeStoreTest {
         assertThat(codes.verifyCode(LOGIN, flow.id(), EMAIL, flow.code())).isTrue();
     }
 
+    // The security log gets it once a day per email, at the try that makes its codes longer
+    @Test
+    void manyTriesAreToldOnceAtTheTwentyFifthTry() {
+        wrongTries(EMAIL, 24);
+        List<String> told = new ArrayList<>();
+
+        for (int wrongTry = 25; wrongTry <= 30; wrongTry++) {
+            Flow flow = codes.startFlow(REGISTER, EMAIL);
+            codes.verifyCode(REGISTER, flow.id(), EMAIL, 0, differentFrom(flow.code()), told::add);
+            assertThat(told).as("after try %s", wrongTry).containsExactly(EMAIL);
+        }
+    }
+
     @Test
     void shortCodeOfAnEarlierFlowIsNotComparedAfterTwentyFiveWrongTries() {
         Flow earlier = codes.startFlow(REGISTER, EMAIL);

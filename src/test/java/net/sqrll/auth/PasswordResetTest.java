@@ -1,19 +1,24 @@
 package net.sqrll.auth;
 
 import jakarta.servlet.http.Cookie;
+import net.sqrll.auth.activity.SecurityEventRepository;
 import net.sqrll.auth.signin.AuthCodeStore;
 import net.sqrll.auth.signin.AuthCodeStore.Flow;
 import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailSendException;
@@ -25,9 +30,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -57,6 +64,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
+@ExtendWith(OutputCaptureExtension.class)
 class PasswordResetTest {
     static final String RESET_FLOW = "__Host-reset_flow";
     private static final String LOGIN_FLOW = "__Host-login_flow";
@@ -78,6 +86,8 @@ class PasswordResetTest {
     AuthCodeStore codes;
     @MockitoBean
     JavaMailSender mailSender;
+    @MockitoSpyBean
+    SecurityEventRepository securityEvents;
 
     // Of the last start of any kind, mailed or not
     private final AtomicReference<Flow> lastFlow = new AtomicReference<>();
@@ -108,6 +118,40 @@ class PasswordResetTest {
         String hash = users.findByEmail("resets@example.com").orElseThrow().getPasswordHash();
         assertThat(encoder.matches(NEW_PASSWORD, hash)).isTrue();
         assertThat(encoder.matches(OLD_PASSWORD, hash)).isFalse();
+    }
+
+    // The owner can see it on the account page, and it is in the security log
+    @Test
+    void changedPasswordIsRecordedForTheOwner(CapturedOutput log) throws Exception {
+        UUID id = users.save(new AppUser("reset-event@example.com", encoder.encode(OLD_PASSWORD))).getId();
+
+        reset("reset-event@example.com");
+
+        assertThat(database.queryForList("SELECT event || ' ' || client FROM security_events WHERE user_id = ?",
+                String.class, id)).containsExactly("PASSWORD_CHANGED 127.0.0.1");
+        assertThat(log.getOut()).contains("event=password_changed user=" + id + " provider=null client=127.0.0.1");
+    }
+
+    // What is recorded has happened already: an event that cannot be saved changes no answer
+    @Test
+    void eventThatCannotBeSavedChangesNoAnswer() throws Exception {
+        account("event-not-saved@example.com");
+        // What a database that cannot be reached throws
+        doThrow(new CannotCreateTransactionException("down")).when(securityEvents).save(any());
+        Cookie token = signIn("event-not-saved@example.com");
+
+        mockMvc.perform(post("/api/auth/logout_all").contextPath("/api")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token.getValue()))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+        Cookie flow = start("event-not-saved@example.com");
+        finish("event-not-saved@example.com", lastFlow.get().code(), NEW_PASSWORD, NEW_PASSWORD, flow)
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        assertThat(encoder.matches(NEW_PASSWORD, hashOf("event-not-saved@example.com"))).isTrue();
+        // The sign-in, logout_all and the reset
+        verify(securityEvents, times(3)).save(any());
     }
 
     @Test
@@ -510,7 +554,7 @@ class PasswordResetTest {
             Object valid = invocation.callRealMethod();
             change.run();
             return valid;
-        }).when(codes).verifyCode(any(), any(), any(), anyInt(), any());
+        }).when(codes).verifyCode(any(), any(), any(), anyInt(), any(), any());
     }
 
     private void disable(String email) {
