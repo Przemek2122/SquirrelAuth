@@ -21,6 +21,16 @@
 <h2 id="connections-title" hidden>Connected accounts (linked)</h2>
 <dl id="connections" hidden></dl>
 <p id="connection-state" role="status"></p>
+<h2 id="activity-title" hidden>Recent activity</h2>
+<p class="note" id="activity-note" hidden>Sign-ins and changes to your account in the last 90 days. Anything you did not do? Change your password.</p>
+<p id="activity-state" role="status"></p>
+<section id="activity-box" tabindex="0" aria-labelledby="activity-title" hidden>
+  <table id="activity" aria-labelledby="activity-title">
+    <thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">From</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p id="activity-more" class="note"></p>
+</section>
 <p id="actions" hidden>
   <button type="button" class="soft-danger" data-path="/logout">Log out</button>
   <button type="button" class="soft-danger" data-path="/logout_all">Log out on all devices</button>
