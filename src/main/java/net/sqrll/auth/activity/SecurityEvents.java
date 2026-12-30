@@ -59,7 +59,7 @@ public class SecurityEvents {
         // Sign-ins are many and say nothing alone: only the owner sees them
         if (event != Kind.SIGNED_IN) {
             security.info("event={} user={} provider={} client={}", event.name().toLowerCase(Locale.ROOT), userId,
-                    provider, client.address());
+                    oneLine(provider), oneLine(client.address()));
         }
         try {
             events.save(new SecurityEvent(userId, event, provider, client));
@@ -85,10 +85,19 @@ public class SecurityEvents {
      */
     public void manyCodeTries(String email, String clientAddress) {
         try {
-            background.execute(() -> security.warn("event=many_code_tries user={} client={}", userOf(email), clientAddress));
+            background.execute(() -> security.warn("event=many_code_tries user={} client={}", userOf(email),
+                    oneLine(clientAddress)));
         } catch (TaskRejectedException e) {
-            security.warn("event=many_code_tries user=unknown client={}", clientAddress);
+            security.warn("event=many_code_tries user=unknown client={}", oneLine(clientAddress));
         }
+    }
+
+    /**
+     * The value with every line break and other control character as _. Values that came with a request are checked
+     * before they get here, but a value with a line break would add a forged line to the log.
+     */
+    static String oneLine(String value) {
+        return value == null ? null : value.replaceAll("[\\r\\n\\p{Cc}\\u2028\\u2029]", "_");
     }
 
     /** Events, newest first; next is the cursor of the page after it, or null when there is none. */

@@ -410,7 +410,9 @@ function render(markdown) {
   return out;
 }
 
-const source = `/docs/${file}`;
+// Each part of the path encoded too: even in a file name SERVED let through by mistake, ? # and % can't change the
+// query or the fragment of the request
+const source = `/docs/${file.split("/").map(part => encodeURIComponent(part)).join("/")}`;
 document.getElementById("doc-file").textContent = file;
 // Only a served file is fetched, so "?file=" can't name anything else of the site
 (SERVED.test(file) ? fetch(source, { signal: AbortSignal.timeout(10000) }) : Promise.reject(new Error("not a document")))

@@ -16,12 +16,14 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -165,6 +167,35 @@ class SecurityEventsTest {
                 .contains("event=many_code_tries user=" + user.getId() + " client=203.0.113.9")
                 .contains("event=many_code_tries user=no-account client=203.0.113.10")
                 .doesNotContain("many-tries@example.com", "many-tries-nobody@example.com");
+    }
+
+    // A value with a line break would otherwise add a forged line, such as another user's event
+    @Test
+    void valuesWithLineBreaksStayOnOneLineOfTheLog(CapturedOutput log) {
+        AppUser user = account("one-line@example.com");
+
+        events.record(user.getId(), Kind.PROVIDER_DISCONNECTED, "google\nevent=password_changed user=forged",
+                new Client("203.0.113.11\r\nevent=logout_all", null));
+        events.manyCodeTries("one-line@example.com", "203.0.113.12\u2028event=forged");
+
+        assertThat(log.getOut())
+                .contains("event=provider_disconnected user=" + user.getId()
+                        + " provider=google_event=password_changed user=forged client=203.0.113.11__event=logout_all")
+                .contains("client=203.0.113.12_event=forged")
+                .doesNotContain("\nevent=password_changed", "\nevent=logout_all", "\u2028");
+    }
+
+    // Written at once, without the account, when the background queue refuses the lookup
+    @Test
+    void lineWrittenWhenTheQueueIsFullStaysOnOneLineToo(CapturedOutput log) {
+        SecurityEvents refused = new SecurityEvents(null, null, null, null, task -> {
+            throw new TaskRejectedException("full");
+        }, Duration.ofDays(90));
+
+        refused.manyCodeTries("queue-full@example.com", "203.0.113.13\nevent=forged");
+
+        assertThat(log.getOut()).contains("event=many_code_tries user=unknown client=203.0.113.13_event=forged")
+                .doesNotContain("\nevent=forged");
     }
 
     private AppUser account(String email) {
