@@ -73,6 +73,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.rate-limit.oidc.limit=" + OidcLoginTest.LIMIT,
         "app.rate-limit.oidc_verify.limit=" + OidcLoginTest.LIMIT,
         "app.oidc.timeout=" + OidcLoginTest.TIMEOUT + "ms",
+        "app.owner-email=oidc.owner@gmail.com",
 })
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -184,6 +185,17 @@ class OidcLoginTest {
         assertThat(identitiesOf("first.oidc@gmail.com")).isEqualTo(1);
         // A new account has no earlier owner to tell
         verifyNoInteractions(mailSender);
+    }
+
+    // The role comes from the email, also for an account made by a first sign-in through a provider
+    @Test
+    void accountMadeThroughAProviderWithTheOwnerEmailIsTheOwner() throws Exception {
+        MockHttpServletResponse answer = signIn(GOOGLE, "sub-owner", "Oidc.Owner@gmail.com", claims -> { });
+
+        signedIn(answer);
+        mockMvc.perform(get("/auth/me").cookie(answer.getCookie(TOKEN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("owner"));
     }
 
     @Test

@@ -157,7 +157,8 @@ class LoginTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(user.getId().toString()))
                 .andExpect(jsonPath("$.email").value("signs-in@example.com"))
-                .andExpect(jsonPath("$.length()").value(2));
+                .andExpect(jsonPath("$.role").value("user"))
+                .andExpect(jsonPath("$.length()").value(3));
     }
 
     @Test
