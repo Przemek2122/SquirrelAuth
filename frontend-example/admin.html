@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.png" type="image/png">
+<title>Admin</title>
+</head>
+<body class="wide">
+<nav><a class="brand" href="index.html"><img src="logo.png" alt="SquirrelAuth" width="24" height="24"></a><a href="register.html" data-signed-out hidden>Register</a><a href="index.html" data-signed-out hidden>Log in</a><a href="account.html" data-signed-in hidden>Account</a><a href="admin.html" aria-current="page" data-admin hidden>Admin</a><a href="docs.html">Documentation</a><a href="api.html">API</a></nav>
+<h1>Admin</h1>
+<p class="note">Services whose users sign in here. Only the owner of this server sees this page.</p>
+<p id="state" role="status" aria-busy="true">Loading…</p>
+<section id="admin" hidden>
+  <h2>Services</h2>
+  <p id="services-state" role="status"></p>
+  <div id="services-box">
+    <table id="services">
+      <thead><tr><th scope="col">Name</th><th scope="col">Client id</th><th scope="col">Return addresses</th><th scope="col">Tokens</th><th scope="col">Recent activity</th><th scope="col">Actions</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <section id="secret-box" class="warning" aria-labelledby="secret-title" hidden>
+    <h3 id="secret-title">Secret of <span id="secret-service"></span></h3>
+    <p>Copy it now into the settings of the service: it is shown only this once.</p>
+    <p><code id="secret"></code> <button type="button" id="copy-secret">Copy</button></p>
+  </section>
+  <h2>Add a service</h2>
+  <form id="add" method="post">
+    <label>Name, as users read it <input type="text" name="name" required maxlength="100"></label>
+    <label>Return addresses, one per line: https, or http://localhost while developing
+      <textarea name="redirect_uris" required rows="3" spellcheck="false" placeholder="https://example.com/login/callback"></textarea></label>
+    <label>Access token lifetime, minutes (5 to 1440)
+      <input type="number" name="access_minutes" required min="5" max="1440" value="5"></label>
+    <label>Refresh token lifetime
+      <select name="refresh_token_lifetime">
+        <option value="0">No refresh token</option>
+        <option value="3600">1 hour</option>
+        <option value="86400">1 day</option>
+        <option value="604800">7 days</option>
+        <option value="2592000" selected>30 days</option>
+        <option value="7776000">90 days</option>
+      </select></label>
+    <label>Sign-ins to the service in the user's Recent activity
+      <select name="activity">
+        <option value="never">Never</option>
+        <option value="first_sign_in" selected>Only the first one</option>
+        <option value="every_sign_in">Every one</option>
+      </select></label>
+    <button type="submit">Add</button>
+    <p role="status"></p>
+  </form>
+</section>
+<script src="api.js"></script>
+<script src="nav.js" data-me></script>
+<script src="admin.js"></script>
+<script src="debug.js"></script>
+</body>
+</html>

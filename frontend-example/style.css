@@ -1,4 +1,4 @@
-/* Dark theme for the example pages. The API page (body.wide) is wider and styles the rendered docs/API.md. AI generated. */
+/* Dark theme for the example pages. The API, Documentation and Admin pages (body.wide) are wider; the first two style the rendered Markdown. AI generated. */
 :root {
   color-scheme: dark;
   --bg: #0f1115;
@@ -59,11 +59,11 @@ a.provider:hover { background: var(--panel-2); border-color: var(--accent); filt
 h1, h2, h3 { line-height: 1.25; }
 
 label { display: block; margin: .75rem 0; color: var(--muted); }
-input {
+input, textarea, select {
   display: block; width: 100%; margin-top: .25rem; padding: .5rem .6rem; box-sizing: border-box;
   background: var(--panel); color: var(--text); border: 1px solid var(--field-border); border-radius: .35rem; font: inherit;
 }
-input:focus { border-color: var(--accent); outline: none; }
+:is(input, textarea, select):focus { border-color: var(--accent); outline: none; }
 /* Every button: its colour (--tint) as text and outline, a fifth of it behind, two fifths under the pointer */
 button {
   --tint: var(--accent);
@@ -164,6 +164,16 @@ nav button[aria-expanded="true"] { color: var(--bg); background: var(--code); }
 #debug-info li { color: var(--muted); }
 #debug-info strong { display: block; color: var(--text); font-weight: 600; }
 #debug-info code { display: block; margin: .2rem 0; font-size: .75rem; overflow-wrap: anywhere; user-select: all; }
+
+/* Services on the Admin page: wide columns scroll inside the box, not the page */
+#services-box { overflow-x: auto; }
+#services { width: 100%; border-collapse: collapse; font-size: .9rem; }
+#services :is(th, td) { padding: .4rem .5rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+#services th { color: var(--muted); background: var(--panel); }
+#services td.id { font-family: var(--mono); font-size: .8rem; white-space: nowrap; }
+#services td.addresses { white-space: pre-line; overflow-wrap: anywhere; }
+#services button { margin: 0; padding: .2rem .7rem; font-size: .85rem; }
+#secret { overflow-wrap: anywhere; user-select: all; }
 
 /* Recent activity on the account page */
 /* About four rows high; drag its corner to make it taller, scroll for the rest */
