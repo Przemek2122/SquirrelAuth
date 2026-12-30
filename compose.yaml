@@ -41,7 +41,7 @@ services:
           touch 19/upgraded-from-18
         fi
   redis:
-    image: 'redis:8.6'
+    image: 'redis:8.12'
     ports:
       # Only this computer can connect; the port on it is picked by Docker
       - '127.0.0.1::6379'
