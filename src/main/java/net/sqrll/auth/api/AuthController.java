@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import net.sqrll.auth.admin.Owner;
 import net.sqrll.auth.signin.AuthCodeStore;
 import net.sqrll.auth.security.TokenAuthenticationFilter;
 import net.sqrll.auth.security.TokenCookie;
@@ -35,11 +36,13 @@ public class AuthController {
     private final AuthService signInService;
     private final TokenStore tokens;
     private final UserRepository users;
+    private final Owner owner;
 
-    public AuthController(AuthService signInService, TokenStore tokens, UserRepository users) {
+    public AuthController(AuthService signInService, TokenStore tokens, UserRepository users, Owner owner) {
         this.signInService = signInService;
         this.tokens = tokens;
         this.users = users;
+        this.owner = owner;
     }
 
     /** Start registering - mail only */
@@ -102,7 +105,7 @@ public class AuthController {
     @GetMapping("/me")
     public MeResponse me(@AuthenticationPrincipal UUID userId) {
         return users.findById(userId)
-                .map(user -> new MeResponse(user.getId(), user.getEmail()))
+                .map(user -> new MeResponse(user.getId(), user.getEmail(), owner.roleOf(user)))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
     }
 
@@ -161,7 +164,7 @@ public class AuthController {
     public record LoginStartRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Password String password) { }
     public record ResetStartRequest(@NotBlank @Email @Size(max = 255) String email) { }
     public record ResetFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code, @NotBlank @Password String password, @NotBlank @Password String password_repeat) { }
-    public record MeResponse(UUID id, String email) { }
+    public record MeResponse(UUID id, String email, String role) { }
     public record TokenResponse(String access_token, String token_type, long expires_in) { }
     public record LoginFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code) { }
 

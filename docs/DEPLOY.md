@@ -27,7 +27,8 @@ curl -fsSL -o auth.env https://raw.githubusercontent.com/Przemek2122/SquirrelAut
 
 3. Fill in `.env`: at least `POSTGRES_PASSWORD` and `REDIS_PASSWORD`. What each file holds:
    [Configuration](CONFIGURATION.md#settings-files).
-4. Fill in `auth.env`: the mail server (`SPRING_MAIL_*`), `APP_MAIL_FROM` and `APP_MAIL_FRONTEND_URL`.
+4. Fill in `auth.env`: the mail server (`SPRING_MAIL_*`), `APP_MAIL_FROM` and `APP_MAIL_FRONTEND_URL`. Optional,
+   `APP_OWNER_EMAIL`: the email of your own account, which then sees the Admin page.
 5. Optional, sign-in with Google or Microsoft: [Google and Microsoft sign-in](OIDC.md).
 6. Make the folder of the security log, so the container's user (1002) can write to it:
 

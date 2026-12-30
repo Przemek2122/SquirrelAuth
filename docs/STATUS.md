@@ -23,6 +23,7 @@ Project development is accelerated with AI.
 | Integration tests of all parts above, Redis and database outages included | Done |
 | Daily database backup, each copy checked | Done |
 | Backup alerts through a heartbeat at Healthchecks.io: no good copy for 26 hours or a silent server | Done |
+| Admin page (a tab only the owner sees): the owner is the account of `APP_OWNER_EMAIL`, set in the settings; services are added and removed there | Done |
 | `docs/API.md` | Kept current with the code |
 | Frontend on another address than the API: cookie sign-in through CORS, origins by pattern | Planned |
 | Config check at start-up: a clear error for an empty or malformed setting | Planned |
@@ -30,8 +31,13 @@ Project development is accelerated with AI.
 | More checks reported to Healthchecks.io, such as a nearly full disk | Planned |
 | More 2FA, such as an authenticator app (TOTP); it also lets users sign in while the service's mail limit is used up | Planned |
 | Captcha on the requests that send mails | Planned |
-| Introspection for other services, SQRLL integration | Planned |
-| Short-lived JWT for other services (optional) | Planned |
+| Sign-in for other services (e.g. SQRLL): a service is added on the Admin page and gets a client id and secret; it sends the browser to the login page, which comes back to where it started, at once when signed in already; the service checks its short-lived JWT itself, or asks the auth server for important steps (introspection) | In progress |
+| Public id and user name: the user id (`sub` for services) stays between auth and the services and is never shown, the Account page included; a separate random public id and a user name are shown instead; services get `sub` and the public id, and the user name when the form of the service allows it. The email never leaves the auth server | Planned |
+| Back-channel logout for other services: a service ends its session at once when the user signs out, before its JWT expires | Planned |
+| Who may sign in to a service: a list of users per service, later with custom access rights the service receives | Planned |
+| Managing services on the Admin page: change, new secret, switch off | Planned |
+| Roles: the owner makes other users managers on the Admin page, and sets what they may do | Planned |
+| Under attack mode: a switch on the Admin page closes the service to the internet (WAN) and keeps it open to the local network (LAN) only, for all instances at once | Planned |
 | Sentry error reporting | Planned |
 | A limit on password hashes computed at once (each takes 19 MiB), so many sign-ins at once cannot use up the memory | Planned |
 | The auth server connects to the database with its own role, not the PostgreSQL superuser | Planned |
@@ -39,6 +45,8 @@ Project development is accelerated with AI.
 | "Set a password" on the account page, through the mailed code of a password reset to the account's own email | Planned |
 | Email change, only with a code to the old address and one to the new, a mail to the old address after it, and every other session ended | Planned |
 | Smart IP banning: how it decides is still to be designed | Planned |
+| Security audit of the whole code base by AI agents: every category of the security review, findings checked by a vote | Planned |
+| Security audit of a running copy by Strix (AI agents that attack it like a tester), on a test server, never production | Planned |
 
 ## Known bugs
 

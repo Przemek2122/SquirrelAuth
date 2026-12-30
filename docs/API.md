@@ -11,23 +11,53 @@ All numbers of limits and lifetimes below are the defaults of `application.prope
 
 ## Endpoints
 
+### Register
+
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | POST | `/api/auth/email/register_start` | None | Send a registration code by email |
 | POST | `/api/auth/email/register_finish` | None | Create the account with the code and a password |
+
+### Login and logout
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
 | POST | `/api/auth/email/login_start` | None | Check the password and send a login code by email |
 | POST | `/api/auth/email/login_finish` | None | Sign in with the code: answers the token cookie |
-| POST | `/api/auth/email/reset_start` | None | Send a password reset code by email |
-| POST | `/api/auth/email/reset_finish` | None | Set a new password with the code: ends every session |
 | GET | `/api/auth/oidc/{provider}` | None; token with `connect` | Send the browser to Google or Microsoft to sign in, or to connect an account |
 | GET | `/api/auth/oidc/{provider}/callback` | None | The provider sends the browser back here: answers the token cookie, or connects the account |
-| GET | `/api/auth/connections` | Token | Which providers the user can sign in through |
-| POST | `/api/auth/connections/{provider}/disconnect` | Token | Remove the sign-in through a provider from the account |
-| GET | `/api/auth/activity` | Token | What happened to the account lately: sign-ins, password changes, sign-outs, connected providers |
-| GET | `/api/auth/me` | Token | The signed-in user |
 | POST | `/api/auth/refresh_with_bearer` | Token in the `Authorization` header | Replace the token by a new one |
 | POST | `/api/auth/logout` | Token | End the session of the sent token |
 | POST | `/api/auth/logout_all` | Token | End every session of the user |
+
+### Password reset
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/auth/email/reset_start` | None | Send a password reset code by email |
+| POST | `/api/auth/email/reset_finish` | None | Set a new password with the code: ends every session |
+
+### Account
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/auth/me` | Token | The signed-in user |
+| GET | `/api/auth/connections` | Token | Which providers the user can sign in through |
+| POST | `/api/auth/connections/{provider}/disconnect` | Token | Remove the sign-in through a provider from the account |
+| GET | `/api/auth/activity` | Token | What happened to the account lately: sign-ins, password changes, sign-outs, connected providers |
+
+### Admin
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/auth/admin/services` | Owner's token | The services whose users sign in here |
+| POST | `/api/auth/admin/services` | Owner's token | Add a service: answers its client id and secret |
+| POST | `/api/auth/admin/services/{client_id}/delete` | Owner's token | Remove a service |
+
+### Other
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
 | GET | `/api/actuator/health` | None | Health check |
 
 Every other path needs a token and answers `401` without one.
@@ -581,13 +611,14 @@ Request: no body and no parameters. The token, in the cookie or in the `Authoriz
 Response:
 
 ```json
-{ "id": "0b9f3c1e-6d0a-4c58-9a51-2f6f0f1f7a10", "email": "user@example.com" }
+{ "id": "0b9f3c1e-6d0a-4c58-9a51-2f6f0f1f7a10", "email": "user@example.com", "role": "user" }
 ```
 
 | Field | Type | Constraints |
 |---|---|---|
 | `id` | string | The id of the user, a UUID. Never missing or `null` |
 | `email` | string | The email of the account, lowercased, at most 255 characters. Never missing or `null` |
+| `role` | string | `owner` for the account whose email is the server's `app.owner-email`, else `user`. Never missing or `null` |
 
 A request signed in by the cookie can also get a new `__Host-token` cookie, see [Token](#token).
 
@@ -684,6 +715,120 @@ Limits:
 | 401 | No working token. Header `WWW-Authenticate: Bearer` |
 | 403 | Signed in by the cookie without the `X-XSRF-TOKEN` header; the sessions stay |
 | 429 | Logout limit reached, with `Limit reached.`; or global limit reached. Header `Retry-After: 60` |
+| 500 | Redis or the database cannot be reached |
+
+### Admin endpoints
+
+Only the owner may call these: the account whose email is the server's `app.owner-email` (environment variable
+`APP_OWNER_EMAIL`), compared lowercased. The role is not stored: it follows the setting at every request. With the
+setting empty nobody is the owner. Any other signed-in user gets `403`: rely on its status only.
+
+Limits: the user limit.
+
+### GET /api/auth/admin/services
+
+The services whose users sign in here, oldest first. The secrets are never in it. A service never learns the
+email of a user: it knows users by their id (`sub`).
+
+Response:
+
+```json
+{ "services": [ {
+  "client_id": "kq3V0b7fJ2mH9xQe4sLr1w",
+  "name": "SQRLL",
+  "redirect_uris": [ "https://sqrll.net/login/callback" ],
+  "access_token_lifetime": 300,
+  "refresh_token_lifetime": 2592000,
+  "activity": "first_sign_in",
+  "created_at": "2026-12-30T12:00:00Z"
+} ] }
+```
+
+| Field | Type | Constraints |
+|---|---|---|
+| `services` | array | Empty when there is none |
+| `services[].client_id` | string | The public id of the service, 22 characters of `A-Z a-z 0-9 - _` |
+| `services[].name` | string | 1 to 100 characters, as the users read it |
+| `services[].redirect_uris` | array of strings | 1 to 10 addresses, sorted |
+| `services[].access_token_lifetime` | integer | Seconds, 300 to 86400 |
+| `services[].refresh_token_lifetime` | integer | Seconds, 3600 to 7776000; `0` when the service gets no refresh token |
+| `services[].activity` | string | Which sign-ins to the service go into Recent activity: `never`, `first_sign_in` or `every_sign_in` |
+| `services[].created_at` | string | When it was added, ISO 8601 in UTC |
+
+| Status | Meaning |
+|---|---|
+| 200 | The list |
+| 401 | No working token |
+| 403 | The user is not the owner |
+| 429 | User limit reached. Header `Retry-After: 60` |
+| 500 | Redis or the database cannot be reached |
+
+### POST /api/auth/admin/services
+
+Adds a service. Its secret is in this answer only: the server keeps an Argon2 hash of it, never the secret.
+
+Request:
+
+```json
+{
+  "name": "SQRLL",
+  "redirect_uris": [ "https://sqrll.net/login/callback", "http://localhost:8080/login/callback" ],
+  "access_token_lifetime": 300,
+  "refresh_token_lifetime": 2592000,
+  "activity": "first_sign_in"
+}
+```
+
+| Field | Type | Required | Constraints |
+|---|---|---|---|
+| `name` | string | Yes | 1 to 100 characters, not only spaces; spaces at the ends are removed |
+| `redirect_uris` | array of strings | Yes | 1 to 10 addresses, each at most 512 characters. Each is `https://` with a host of letters, digits, dots and dashes, or `http://` with the host `localhost`, `127.0.0.1` or `[::1]`; no `#` part and no user name. An address sent twice is kept once |
+| `access_token_lifetime` | integer | No | Seconds, 300 to 86400. Default 300 |
+| `refresh_token_lifetime` | integer | No | Seconds, `0` (no refresh token) or 3600 to 7776000. Default 2592000 (30 days) |
+| `activity` | string | No | `never`, `first_sign_in` or `every_sign_in`. Default `first_sign_in` |
+
+Response:
+
+```json
+{ "service": { "client_id": "kq3V0b7fJ2mH9xQe4sLr1w", "name": "SQRLL", "...": "as in GET /api/auth/admin/services" },
+  "client_secret": "Zx8b2Q0n4R6t1V3y5W7u9A-cE_gI1kM3oQ5sU7wY9a0" }
+```
+
+| Field | Type | Constraints |
+|---|---|---|
+| `service` | object | The new service, with the fields of `GET /api/auth/admin/services` |
+| `client_secret` | string | 43 characters of `A-Z a-z 0-9 - _` |
+
+| Status | Meaning |
+|---|---|
+| 201 | Added |
+| 400 | A field is missing or breaks its constraints, or the body is not valid JSON |
+| 400 | `detail` `name must not be only spaces.`: the name has only spaces of other kinds than the ASCII one |
+| 400 | `detail` `Not an address: <address>`: a return address cannot be read as an address |
+| 400 | `detail` `The host of a return address may have only letters, digits, dots and dashes: <address>`, e.g. a host with `_` or `*` |
+| 400 | `detail` `A return address must be https (http only for localhost), without # or a user name: <address>` |
+| 400 | `detail` `access_token_lifetime must be 300 to 86400 seconds.` |
+| 400 | `detail` `refresh_token_lifetime must be 0 or 3600 to 7776000 seconds.` |
+| 401 | No working token |
+| 403 | The user is not the owner; or signed in by the cookie without the `X-XSRF-TOKEN` header, see [CSRF](#csrf) |
+| 429 | User limit reached. Header `Retry-After: 60` |
+| 500 | Redis or the database cannot be reached |
+
+### POST /api/auth/admin/services/{client_id}/delete
+
+Removes the service. No body.
+
+| Field | Type | Required | Constraints |
+|---|---|---|---|
+| `client_id` (path) | string | Yes | The `client_id` of the service |
+
+| Status | Meaning |
+|---|---|
+| 204 | Removed, no body |
+| 401 | No working token |
+| 403 | The user is not the owner; or signed in by the cookie without the `X-XSRF-TOKEN` header, see [CSRF](#csrf) |
+| 404 | No service has this `client_id` |
+| 429 | User limit reached. Header `Retry-After: 60` |
 | 500 | Redis or the database cannot be reached |
 
 ### GET /api/actuator/health

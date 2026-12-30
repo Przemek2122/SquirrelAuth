@@ -6,8 +6,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import net.sqrll.auth.activity.Client;
 import net.sqrll.auth.activity.SecurityEvents;
+import net.sqrll.auth.admin.Owner;
 import net.sqrll.auth.signin.TokenStore;
 import net.sqrll.auth.signin.TokenStore.Session;
+import net.sqrll.auth.user.AppUser;
 import net.sqrll.auth.user.UserRepository;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -39,10 +41,12 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
     private final RateLimitProperties limits;
     private final UserRepository users;
     private final SecurityEvents events;
+    private final Owner owner;
 
     TokenAuthenticationFilter(TokenStore tokens, RateLimiter rateLimiter, RateLimitProperties limits, UserRepository users,
-                              SecurityEvents events) {
+                              SecurityEvents events, Owner owner) {
         this.users = users;
+        this.owner = owner;
         this.events = events;
         this.tokens = tokens;
         this.rateLimiter = rateLimiter;
@@ -78,15 +82,16 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
         String token = bearer != null ? bearer : cookieToken(request);
         // The account is read for every request, so a disabled account and "log out everywhere" work at once
         Consumer<UUID> whenCopied = userId -> events.copiedToken(userId, Client.of(request));
-        Optional<Session> session = tokens.find(token, whenCopied).filter(found -> users.findById(found.userId())
-                .filter(user -> user.acceptsSessionOf(found.generation())).isPresent());
-        if (session.isEmpty()) {
+        Optional<Session> session = tokens.find(token, whenCopied);
+        Optional<AppUser> user = session.flatMap(found -> users.findById(found.userId())
+                .filter(account -> account.acceptsSessionOf(found.generation())));
+        if (user.isEmpty()) {
             filterChain.doFilter(request, response);
 
             return;
         }
 
-        UUID userId = session.get().userId();
+        UUID userId = user.get().getId();
         // A logout is counted where it ends a session: someone with a copied token must not be able to stop it
         boolean logout = LOGOUT_PATHS.contains(request.getRequestURI().substring(request.getContextPath().length()));
         if (!logout && rateLimiter.countAndCheckUserIsLimitReached(userId)) {
@@ -107,7 +112,9 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
 
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                userId, null, AuthorityUtils.createAuthorityList("ROLE_USER")));
+                userId, null, owner.is(user.get())
+                        ? AuthorityUtils.createAuthorityList("ROLE_USER", Owner.ROLE)
+                        : AuthorityUtils.createAuthorityList("ROLE_USER")));
         SecurityContextHolder.setContext(context);
 
         filterChain.doFilter(request, response);

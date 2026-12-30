@@ -77,7 +77,7 @@ flowchart LR
     Browser -->|sign-up, login| Proxy[Reverse proxy, HTTPS]
     ServiceBackend -->|introspect token| Proxy
     Proxy -->|/api| Auth[Auth server, Spring Boot]
-    Auth -->|users, security events| Postgres[(PostgreSQL)]
+    Auth -->|users, security events, services| Postgres[(PostgreSQL)]
     Auth -->|security log, a file a day, 90 days| SecurityLog[logs folder]
     Backup[Backup container] -->|daily copy| Postgres
     Heartbeat[Heartbeat container] -->|good copy or fail, every 5 minutes| Healthchecks[Healthchecks.io]
