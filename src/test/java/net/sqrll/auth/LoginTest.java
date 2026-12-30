@@ -155,10 +155,11 @@ class LoginTest {
 
         me(finished.getResponse().getCookie(TOKEN))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(user.getId().toString()))
+                .andExpect(jsonPath("$.public_id").value(user.getPublicId()))
+                .andExpect(jsonPath("$.name").value(user.getName()))
                 .andExpect(jsonPath("$.email").value("signs-in@example.com"))
                 .andExpect(jsonPath("$.role").value("user"))
-                .andExpect(jsonPath("$.length()").value(3));
+                .andExpect(jsonPath("$.length()").value(4));
     }
 
     @Test

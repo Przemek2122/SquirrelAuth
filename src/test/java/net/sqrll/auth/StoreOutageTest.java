@@ -3,6 +3,8 @@ package net.sqrll.auth;
 import net.sqrll.auth.RateLimitTest.Endpoint;
 import net.sqrll.auth.security.RateLimiter;
 import net.sqrll.auth.signin.TokenStore;
+import net.sqrll.auth.user.AppUser;
+import net.sqrll.auth.user.NameChanges;
 import net.sqrll.auth.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -61,6 +63,10 @@ class StoreOutageTest {
         RateLimiter rateLimiter;
         @Autowired
         TokenStore tokens;
+        @Autowired
+        NameChanges nameChanges;
+        @Autowired
+        UserRepository users;
         @MockitoBean
         JavaMailSender mailSender;
 
@@ -105,6 +111,16 @@ class StoreOutageTest {
                     .isInstanceOf(DataAccessException.class);
             assertThatThrownBy(() -> rateLimiter.countAndCheckLogoutIsLimitReached(ADDRESS, UUID.randomUUID()))
                     .isInstanceOf(DataAccessException.class);
+        }
+
+        // The wait cannot be started: the change must fail, not go through without one
+        @Test
+        void nameChangeFails() {
+            AppUser user = users.save(new AppUser("outage-name@example.com", "not-a-hash"));
+
+            assertThatThrownBy(() -> nameChanges.change(user.getId(), "Changed Without Redis"))
+                    .isInstanceOf(DataAccessException.class);
+            assertThat(users.findById(user.getId()).orElseThrow().getName()).isEqualTo(user.getName());
         }
 
         // Or a request with a token would go on signed out, as if the token were unknown

@@ -294,7 +294,7 @@ class AdminTest {
     @Test
     void listShowsEveryFieldButNeverTheSecret() throws Exception {
         String answer = add(Map.of("name", "Listed", "access_token_lifetime", 3600,
-                "refresh_token_lifetime", 0, "activity", "every_sign_in",
+                "refresh_token_lifetime", 0, "activity", "every_sign_in", "share_name", true,
                 "redirect_uris", List.of("https://listed.example/b", "https://listed.example/a", "https://listed.example/b")))
                 .andReturn().getResponse().getContentAsString();
         String clientId = JsonPath.read(answer, "$.service.client_id");
@@ -309,7 +309,8 @@ class AdminTest {
         assertThat(listed).singleElement().satisfies(service -> {
             assertThat(service).containsEntry("name", "Listed")
                     .containsEntry("access_token_lifetime", 3600).containsEntry("refresh_token_lifetime", 0)
-                    .containsEntry("activity", "every_sign_in").containsKey("created_at")
+                    .containsEntry("activity", "every_sign_in").containsEntry("share_name", true)
+                    .containsKey("created_at")
                     .doesNotContainKey("email");
             assertThat(service.get("redirect_uris")).asInstanceOf(LIST)
                     .containsExactly("https://listed.example/a", "https://listed.example/b");
@@ -353,6 +354,7 @@ class AdminTest {
                 .andExpect(jsonPath("$.service.access_token_lifetime").value(300))
                 .andExpect(jsonPath("$.service.refresh_token_lifetime").value(2592000))
                 .andExpect(jsonPath("$.service.activity").value("first_sign_in"))
+                .andExpect(jsonPath("$.service.share_name").value(false))
                 .andExpect(jsonPath("$.service.redirect_uris[0]").value("https://defaults.example/cb"));
     }
 
@@ -412,6 +414,7 @@ class AdminTest {
         for (int service = 1; service <= 3; service++) {
             clientIds.add(clientIdOf(add(Map.of("name", "Ordered " + service, "access_token_lifetime", 300 * service,
                     "refresh_token_lifetime", 3600 * service, "activity", List.of("never", "first_sign_in", "every_sign_in").get(service - 1),
+                    "share_name", service == 2,
                     "redirect_uris", List.of("https://ordered" + service + ".example/cb")))));
         }
         // Apart in time, whatever the clock's resolution; the last one added is made the oldest
@@ -433,6 +436,7 @@ class AdminTest {
                     "access_token_lifetime", 300 * service,
                     "refresh_token_lifetime", 3600 * service,
                     "activity", List.of("never", "first_sign_in", "every_sign_in").get(service - 1),
+                    "share_name", service == 2,
                     "created_at", "2000-01-01T12:0" + service % 3 + ":00Z"));
         }
     }

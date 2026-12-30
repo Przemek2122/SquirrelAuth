@@ -198,6 +198,19 @@ class OidcLoginTest {
                 .andExpect(jsonPath("$.role").value("owner"));
     }
 
+    // The provider's name is often the full real name: it is never taken
+    @Test
+    void accountMadeThroughAProviderGetsARandomNameNotTheProvidersName() throws Exception {
+        signedIn(signIn(GOOGLE, "sub-named", "named-at-google@gmail.com", claims -> claims
+                .claim("name", "Jane Provider").claim("given_name", "Jane").claim("family_name", "Provider")
+                .claim("nickname", "jane")));
+
+        AppUser user = users.findByEmail("named-at-google@gmail.com").orElseThrow();
+        assertThat(user.getName()).matches(UserNameTest.RANDOM_NAME).doesNotContainIgnoringCase("jane")
+                .doesNotContainIgnoringCase("provider");
+        assertThat(user.getPublicId()).matches(UserNameTest.PUBLIC_ID);
+    }
+
     @Test
     void nextSignInFindsTheAccountBySubjectWhateverTheEmailIsNow() throws Exception {
         signedIn(signIn(GOOGLE, "sub-moved", "moved-before@gmail.com", claims -> { }));
