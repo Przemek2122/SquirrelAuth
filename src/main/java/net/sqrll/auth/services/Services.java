@@ -44,7 +44,7 @@ public class Services {
      * @throws ResponseStatusException 400 when an address or a lifetime is not allowed
      */
     public Added add(String name, List<String> redirectUris, Duration accessTokenLifetime,
-                     Duration refreshTokenLifetime, Activity activity) {
+                     Duration refreshTokenLifetime, Activity activity, boolean shareName) {
         // @NotBlank lets a name of other spaces than ASCII ones through, which strip() then removes
         if (name.isBlank()) {
             throw badRequest("name must not be only spaces.");
@@ -66,7 +66,7 @@ public class Services {
 
         String secret = randomText(32);
         AppService service = services.save(new AppService(randomText(16), passwordEncoder.encode(secret), name.strip(),
-                List.copyOf(addresses), access, refresh, activity));
+                List.copyOf(addresses), access, refresh, activity, shareName));
         return new Added(service, secret);
     }
 

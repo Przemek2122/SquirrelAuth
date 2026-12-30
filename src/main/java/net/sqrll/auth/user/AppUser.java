@@ -17,6 +17,12 @@ public class AppUser {
     @Column(nullable = false, unique = true)
     private String email;
 
+    @Column(name = "public_id", nullable = false, unique = true, updatable = false, length = PublicIds.LENGTH)
+    private String publicId;
+
+    @Column(nullable = false, length = UserNames.LONGEST)
+    private String name;
+
     @Column(name = "password_hash", nullable = false)
     private String passwordHash;
 
@@ -36,13 +42,28 @@ public class AppUser {
     protected AppUser() {
     }
 
+    // Made here, not where the fields are: the database loads accounts through the constructor above
     public AppUser(String email) {
         this.email = email;
+        this.publicId = PublicIds.random();
+        this.name = UserNames.random();
     }
 
     public AppUser(String email, String passwordHash) {
-        this.email = email;
+        this(email);
         this.passwordHash = passwordHash;
+    }
+
+    /**
+     * An account with a password and a name of its own.
+     *
+     * @param name a name {@link UserName} accepts; null: a random one
+     */
+    public AppUser(String email, String passwordHash, String name) {
+        this(email, passwordHash);
+        if (name != null) {
+            this.name = UserNames.normalize(name);
+        }
     }
 
     /** The form emails are stored and looked up in. */
@@ -52,11 +73,23 @@ public class AppUser {
 
     public UUID getId() { return id; }
     public String getEmail() { return email; }
+    /** As shown: with dashes. */
+    public String getPublicId() { return PublicIds.shown(publicId); }
+    public String getName() { return name; }
     public String getPasswordHash() { return passwordHash; }
     public boolean isEnabled() { return enabled; }
     public Instant getCreatedAt() { return createdAt; }
 
     public int getSessionGeneration() { return sessionGeneration; }
+
+    /**
+     * Sets the name the user is shown by.
+     *
+     * @param name in the form of {@link UserNames#normalize}, and allowed
+     */
+    void changeName(String name) {
+        this.name = name;
+    }
 
     /** Sessions made before no longer sign the user in. */
     public void endSessions() {

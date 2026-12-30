@@ -42,6 +42,7 @@ All numbers of limits and lifetimes below are the defaults of `application.prope
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/api/auth/me` | Token | The signed-in user |
+| POST | `/api/auth/me/name` | Token | Change the name the user is shown by |
 | GET | `/api/auth/connections` | Token | Which providers the user can sign in through |
 | POST | `/api/auth/connections/{provider}/disconnect` | Token | Remove the sign-in through a provider from the account |
 | GET | `/api/auth/activity` | Token | What happened to the account lately: sign-ins, password changes, sign-outs, connected providers |
@@ -67,6 +68,22 @@ Every other path needs a token and answers `401` without one.
 ### Email
 
 Every `email` is checked as it was sent. Then the server removes spaces at both ends and lowercases it.
+
+### User name
+
+Every user has a name others see them by, and a public id. Both are in [`GET /api/auth/me`](#get-apiauthme).
+
+- A name may repeat: two users can have the same one. The public id tells them apart.
+- The server first puts the name in Unicode NFC form, then turns every run of spaces, of any kind (also the
+  spaces of other scripts, not tabs or line breaks), into one space and removes the space at both ends. The rules
+  below are checked on that form, and it is what is stored.
+- Then the name has 1 to 50 characters (Unicode code points). It may have letters of any script, digits of any
+  script, spaces and `. - ' _`. A letter may carry up to 3 marks (accents, vowel signs). Anything else is refused,
+  such as emoji, control characters (tabs and line breaks too), and invisible or direction characters.
+- A user who registers without a name, and an account made through Google or Microsoft, gets a random one such as
+  `Swift Otter 4821`. It is never made from the email, nor taken from the provider.
+- The public id is random, 12 characters of `2`–`9` and `a`–`z` without `i`, `l`, `o` and `u`, shown as
+  `k7m4-qx9t-2hwp`. It never changes. It is not the id of the account, which no endpoint shows.
 
 ### Password
 
@@ -253,7 +270,8 @@ Request, with the cookie `__Host-register_flow` of `register_start`:
   "email": "user@example.com",
   "code": "K4Z9QA",
   "password": "correct-horse-battery",
-  "password_repeat": "correct-horse-battery"
+  "password_repeat": "correct-horse-battery",
+  "name": "Ada Lovelace"
 }
 ```
 
@@ -263,6 +281,7 @@ Request, with the cookie `__Host-register_flow` of `register_start`:
 | `code` | string | Yes | 6 to 9 characters, not blank; the format check does not look at which characters; small letters count as capital ones |
 | `password` | string | Yes | 8 to 255 characters, not blank; any characters |
 | `password_repeat` | string | Yes | 8 to 255 characters, not blank; must equal `password` |
+| `name` | string | No | The name others see, see [User name](#user-name). Missing or `null`: a random name. An empty one is refused |
 | `__Host-register_flow` (cookie) | string | Yes | The flow id: 32 characters of `0`–`9` and `a`–`f` |
 
 Creates the account when the code is the one of the flow. The new account is not signed in.
@@ -278,7 +297,7 @@ Limits:
 | Status | Meaning |
 |---|---|
 | 201 | Account created, no body |
-| 400 | A field is missing, blank or outside its limits; or the body is not valid JSON |
+| 400 | A field is missing, blank or outside its limits; or the body is not valid JSON. A name that breaks the rules gets this answer before anything else is checked, so it is the same whether the email has an account or not |
 | 400 | `Passwords do not match.` |
 | 400 | `Code is invalid or expired.`: wrong code, expired flow, flow used up, missing or wrong flow cookie, another email than in `register_start`, or the email already has an account. The answer is the same for all of them, so it does not reveal whether an account exists |
 | 429 | Limit reached. Header `Retry-After: 1800` |
@@ -611,12 +630,13 @@ Request: no body and no parameters. The token, in the cookie or in the `Authoriz
 Response:
 
 ```json
-{ "id": "0b9f3c1e-6d0a-4c58-9a51-2f6f0f1f7a10", "email": "user@example.com", "role": "user" }
+{ "public_id": "k7m4-qx9t-2hwp", "name": "Swift Otter 4821", "email": "user@example.com", "role": "user" }
 ```
 
 | Field | Type | Constraints |
 |---|---|---|
-| `id` | string | The id of the user, a UUID. Never missing or `null` |
+| `public_id` | string | The id others see the user by, 14 characters with the dashes, see [User name](#user-name). Never changes. Never missing or `null` |
+| `name` | string | The name others see, 1 to 50 characters. Never missing or `null` |
 | `email` | string | The email of the account, lowercased, at most 255 characters. Never missing or `null` |
 | `role` | string | `owner` for the account whose email is the server's `app.owner-email`, else `user`. Never missing or `null` |
 
@@ -632,6 +652,40 @@ Limits:
 | 401 | No working token. Header `WWW-Authenticate: Bearer` |
 | 401 | The account was removed while the request was served. This one has no `WWW-Authenticate` header |
 | 429 | User or global limit reached. Header `Retry-After: 60` |
+| 500 | Redis or the database cannot be reached |
+
+### POST /api/auth/me/name
+
+Changes the name the user is shown by.
+
+Request:
+
+```json
+{ "name": "Ada Lovelace" }
+```
+
+| Field | Type | Required | Constraints |
+|---|---|---|---|
+| `name` | string | Yes | See [User name](#user-name). It cannot be removed, only changed: an empty name is refused |
+
+Response: no body.
+
+Limits:
+
+- After a change the next one must wait 2 hours (`app.user-name.change-wait`). The first change after registering
+  needs no wait, whether the name was chosen or random.
+- A refused name does not start the wait. The same name as now is a change like any other.
+- The wait is per user. No earlier name is kept.
+- The user limit applies.
+
+| Status | Meaning |
+|---|---|
+| 204 | Changed, no body |
+| 400 | `name` is missing or breaks the rules, or the body is not valid JSON |
+| 401 | No working token |
+| 403 | Signed in by the cookie without the `X-XSRF-TOKEN` header, see [CSRF](#csrf) |
+| 429 | Changed within the wait. Header `Retry-After: 7200`, the whole wait, not the time left; `problem+json` body with `Limit reached.` in `detail` |
+| 429 | User limit reached. Header `Retry-After: 60` |
 | 500 | Redis or the database cannot be reached |
 
 ### POST /api/auth/refresh_with_bearer
@@ -728,7 +782,7 @@ Limits: the user limit.
 ### GET /api/auth/admin/services
 
 The services whose users sign in here, oldest first. The secrets are never in it. A service never learns the
-email of a user: it knows users by their id (`sub`).
+email of a user: it knows users by their id (`sub`) and gets their public id, and their name only with `share_name`.
 
 Response:
 
@@ -740,6 +794,7 @@ Response:
   "access_token_lifetime": 300,
   "refresh_token_lifetime": 2592000,
   "activity": "first_sign_in",
+  "share_name": false,
   "created_at": "2026-12-30T12:00:00Z"
 } ] }
 ```
@@ -753,6 +808,7 @@ Response:
 | `services[].access_token_lifetime` | integer | Seconds, 300 to 86400 |
 | `services[].refresh_token_lifetime` | integer | Seconds, 3600 to 7776000; `0` when the service gets no refresh token |
 | `services[].activity` | string | Which sign-ins to the service go into Recent activity: `never`, `first_sign_in` or `every_sign_in` |
+| `services[].share_name` | boolean | Whether the service gets the user's name, as well as the public id |
 | `services[].created_at` | string | When it was added, ISO 8601 in UTC |
 
 | Status | Meaning |
@@ -775,7 +831,8 @@ Request:
   "redirect_uris": [ "https://sqrll.net/login/callback", "http://localhost:8080/login/callback" ],
   "access_token_lifetime": 300,
   "refresh_token_lifetime": 2592000,
-  "activity": "first_sign_in"
+  "activity": "first_sign_in",
+  "share_name": true
 }
 ```
 
@@ -786,6 +843,7 @@ Request:
 | `access_token_lifetime` | integer | No | Seconds, 300 to 86400. Default 300 |
 | `refresh_token_lifetime` | integer | No | Seconds, `0` (no refresh token) or 3600 to 7776000. Default 2592000 (30 days) |
 | `activity` | string | No | `never`, `first_sign_in` or `every_sign_in`. Default `first_sign_in` |
+| `share_name` | boolean | No | `true`: the service gets the user's name. Default `false` |
 
 Response:
 

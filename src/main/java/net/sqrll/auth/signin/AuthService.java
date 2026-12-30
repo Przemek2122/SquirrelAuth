@@ -81,7 +81,13 @@ public class AuthService {
         return flow.id();
     }
 
-    public void verify_register(String clientAddress, String flowId, String email, String code, String password, String password_repeat) {
+    /**
+     * Makes the account when the code is right.
+     *
+     * @param name a name {@link net.sqrll.auth.user.UserName} accepts; null: a random one
+     */
+    public void verify_register(String clientAddress, String flowId, String email, String code, String password,
+                                String password_repeat, String name) {
         String normalizedMail = AppUser.normalizeEmail(email);
 
         if (rateLimiter.countAndCheckRegisterVerifyIsLimitReached(clientAddress, normalizedMail))
@@ -101,7 +107,7 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Code is invalid or expired.");
         }
 
-        users.save(new AppUser(normalizedMail, encoder.encode(password)));
+        users.save(new AppUser(normalizedMail, encoder.encode(password), name));
     }
 
     /** Returns the id of the started flow. The code is mailed only when the password is the one of the account. */

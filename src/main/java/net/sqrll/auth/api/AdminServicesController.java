@@ -47,7 +47,8 @@ public class AdminServicesController {
         Services.Added added = services.add(request.name(), request.redirect_uris(),
                 seconds(request.access_token_lifetime()), seconds(request.refresh_token_lifetime()),
                 request.activity() == null ? Activity.FIRST_SIGN_IN
-                        : Activity.valueOf(request.activity().toUpperCase(Locale.ROOT)));
+                        : Activity.valueOf(request.activity().toUpperCase(Locale.ROOT)),
+                Boolean.TRUE.equals(request.share_name()));
         return new AddedResponse(view(added.service()), added.secret());
     }
 
@@ -67,22 +68,24 @@ public class AdminServicesController {
         return new Service(service.getClientId(), service.getName(), service.getRedirectUris().stream().sorted().toList(),
                 service.getAccessTokenLifetime().toSeconds(),
                 service.getRefreshTokenLifetime().toSeconds(), service.getActivity().name().toLowerCase(Locale.ROOT),
-                service.getCreatedAt());
+                service.isShareName(), service.getCreatedAt());
     }
 
     /**
-     * Lifetimes in seconds; refresh_token_lifetime 0: no refresh token. Missing fields take the defaults. Not Long:
-     * a number with a fraction would be cut to a whole one without an error.
+     * Lifetimes in seconds; refresh_token_lifetime 0: no refresh token. Missing fields take the defaults, and a
+     * missing share_name is off. Not Long: a number with a fraction would be cut to a whole one without an error.
      */
     public record AddRequest(
             @NotBlank @Size(max = 100) String name,
             @NotNull @Size(min = 1, max = 10) List<@NotBlank @Size(max = 512) String> redirect_uris,
             @Digits(integer = 12, fraction = 0) BigDecimal access_token_lifetime,
             @Digits(integer = 12, fraction = 0) BigDecimal refresh_token_lifetime,
-            @Pattern(regexp = "never|first_sign_in|every_sign_in") String activity) { }
+            @Pattern(regexp = "never|first_sign_in|every_sign_in") String activity,
+            Boolean share_name) { }
 
     public record Service(String client_id, String name, List<String> redirect_uris,
-                          long access_token_lifetime, long refresh_token_lifetime, String activity, Instant created_at) { }
+                          long access_token_lifetime, long refresh_token_lifetime, String activity, boolean share_name,
+                          Instant created_at) { }
     public record ServicesResponse(List<Service> services) { }
     public record AddedResponse(Service service, String client_secret) { }
 }

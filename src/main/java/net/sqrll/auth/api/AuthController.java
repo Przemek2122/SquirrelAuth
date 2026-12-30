@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import net.sqrll.auth.admin.Owner;
 import net.sqrll.auth.signin.AuthCodeStore;
@@ -13,7 +14,9 @@ import net.sqrll.auth.security.TokenCookie;
 import net.sqrll.auth.signin.AuthService;
 import net.sqrll.auth.signin.TokenStore;
 import net.sqrll.auth.signin.TokenStore.Token;
+import net.sqrll.auth.user.NameChanges;
 import net.sqrll.auth.user.Password;
+import net.sqrll.auth.user.UserName;
 import net.sqrll.auth.user.UserRepository;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -37,12 +40,15 @@ public class AuthController {
     private final TokenStore tokens;
     private final UserRepository users;
     private final Owner owner;
+    private final NameChanges nameChanges;
 
-    public AuthController(AuthService signInService, TokenStore tokens, UserRepository users, Owner owner) {
+    public AuthController(AuthService signInService, TokenStore tokens, UserRepository users, Owner owner,
+                          NameChanges nameChanges) {
         this.signInService = signInService;
         this.tokens = tokens;
         this.users = users;
         this.owner = owner;
+        this.nameChanges = nameChanges;
     }
 
     /** Start registering - mail only */
@@ -60,7 +66,7 @@ public class AuthController {
     public void verifyEmailSignIn(@Valid @RequestBody RegisterFinishRequest request,
                                   @CookieValue(name = REGISTER_FLOW, required = false) String flow,
                                   HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
-        signInService.verify_register(httpRequest.getRemoteAddr(), flow, request.email(), request.code(), request.password(), request.password_repeat());
+        signInService.verify_register(httpRequest.getRemoteAddr(), flow, request.email(), request.code(), request.password(), request.password_repeat(), request.name());
         setFlowCookie(httpResponse, REGISTER_FLOW, "", Duration.ZERO);
     }
 
@@ -101,12 +107,19 @@ public class AuthController {
         setFlowCookie(httpResponse, RESET_FLOW, "", Duration.ZERO);
     }
 
-    /** The signed-in user */
+    /** The signed-in user. Never the id of the account: others know the user by the public id */
     @GetMapping("/me")
     public MeResponse me(@AuthenticationPrincipal UUID userId) {
         return users.findById(userId)
-                .map(user -> new MeResponse(user.getId(), user.getEmail(), owner.roleOf(user)))
+                .map(user -> new MeResponse(user.getPublicId(), user.getName(), user.getEmail(), owner.roleOf(user)))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+    }
+
+    /** Changes the name the user is shown by; the next change must wait */
+    @PostMapping("/me/name")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changeName(@AuthenticationPrincipal UUID userId, @Valid @RequestBody NameRequest request) {
+        nameChanges.change(userId, request.name());
     }
 
     /** Ends the session of the sent token, on this device only */
@@ -160,11 +173,12 @@ public class AuthController {
     }
 
     public record RegisterStartRequest(@NotBlank @Email @Size(max = 255) String email) { }
-    public record RegisterFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code, @NotBlank @Password String password, @NotBlank @Password String password_repeat) { }
+    public record RegisterFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code, @NotBlank @Password String password, @NotBlank @Password String password_repeat, @UserName String name) { }
     public record LoginStartRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Password String password) { }
     public record ResetStartRequest(@NotBlank @Email @Size(max = 255) String email) { }
     public record ResetFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code, @NotBlank @Password String password, @NotBlank @Password String password_repeat) { }
-    public record MeResponse(UUID id, String email, String role) { }
+    public record MeResponse(String public_id, String name, String email, String role) { }
+    public record NameRequest(@NotNull @UserName String name) { }
     public record TokenResponse(String access_token, String token_type, long expires_in) { }
     public record LoginFinishRequest(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(min = 6, max = 9) String code) { }
 

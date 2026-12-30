@@ -24,6 +24,7 @@ Project development is accelerated with AI.
 | Daily database backup, each copy checked | Done |
 | Backup alerts through a heartbeat at Healthchecks.io: no good copy for 26 hours or a silent server | Done |
 | Admin page (a tab only the owner sees): the owner is the account of `APP_OWNER_EMAIL`, set in the settings; services are added and removed there | Done |
+| Public id and user name: each user has a random public id, fixed forever, and a name others see them by (chosen at registration or random, changed on the Account page at most once in 2 hours). The user id never leaves the server except as `sub` for services, and is never shown. Services will get the public id, and the name when their form allows it, with sign-in for other services. The email never leaves the auth server | Done |
 | `docs/API.md` | Kept current with the code |
 | Frontend on another address than the API: cookie sign-in through CORS, origins by pattern | Planned |
 | Config check at start-up: a clear error for an empty or malformed setting | Planned |
@@ -32,7 +33,6 @@ Project development is accelerated with AI.
 | More 2FA, such as an authenticator app (TOTP); it also lets users sign in while the service's mail limit is used up | Planned |
 | Captcha on the requests that send mails | Planned |
 | Sign-in for other services (e.g. SQRLL): a service is added on the Admin page and gets a client id and secret; it sends the browser to the login page, which comes back to where it started, at once when signed in already; the service checks its short-lived JWT itself, or asks the auth server for important steps (introspection) | In progress |
-| Public id and user name: the user id (`sub` for services) stays between auth and the services and is never shown, the Account page included; a separate random public id and a user name are shown instead; services get `sub` and the public id, and the user name when the form of the service allows it. The email never leaves the auth server | Planned |
 | Back-channel logout for other services: a service ends its session at once when the user signs out, before its JWT expires | Planned |
 | Who may sign in to a service: a list of users per service, later with custom access rights the service receives | Planned |
 | Managing services on the Admin page: change, new secret, switch off | Planned |

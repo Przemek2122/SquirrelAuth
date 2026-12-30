@@ -39,6 +39,9 @@ public class AppService {
     @Column(nullable = false)
     private Activity activity;
 
+    @Column(name = "share_name", nullable = false)
+    private boolean shareName;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -51,7 +54,7 @@ public class AppService {
     }
 
     AppService(String clientId, String secretHash, String name, List<String> redirectUris,
-               Duration accessTokenLifetime, Duration refreshTokenLifetime, Activity activity) {
+               Duration accessTokenLifetime, Duration refreshTokenLifetime, Activity activity, boolean shareName) {
         this.clientId = clientId;
         this.secretHash = secretHash;
         this.name = name;
@@ -59,6 +62,7 @@ public class AppService {
         this.accessTokenSeconds = Math.toIntExact(accessTokenLifetime.toSeconds());
         this.refreshTokenSeconds = Math.toIntExact(refreshTokenLifetime.toSeconds());
         this.activity = activity;
+        this.shareName = shareName;
     }
 
     public UUID getId() { return id; }
@@ -70,5 +74,7 @@ public class AppService {
     /** Zero when the service gets no refresh token. */
     public Duration getRefreshTokenLifetime() { return Duration.ofSeconds(refreshTokenSeconds); }
     public Activity getActivity() { return activity; }
+    /** Whether the service gets the user's name; it always gets the public id. */
+    public boolean isShareName() { return shareName; }
     public Instant getCreatedAt() { return createdAt; }
 }

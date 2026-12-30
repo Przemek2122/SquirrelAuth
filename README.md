@@ -81,7 +81,7 @@ flowchart LR
     Auth -->|security log, a file a day, 90 days| SecurityLog[logs folder]
     Backup[Backup container] -->|daily copy| Postgres
     Heartbeat[Heartbeat container] -->|good copy or fail, every 5 minutes| Healthchecks[Healthchecks.io]
-    Auth -->|tokens, sign-in flows, rate limits| Redis[(Redis)]
+    Auth -->|tokens, sign-in flows, rate limits, name change waits| Redis[(Redis)]
     Auth -->|sign-up, login, reset, connected-provider and copied-token mails, after the answer| SMTP[SMTP]
     Auth -->|OIDC| Providers[Google, Microsoft]
 ```
