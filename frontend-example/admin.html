@@ -19,7 +19,7 @@
   <p id="services-state" role="status"></p>
   <div id="services-box">
     <table id="services">
-      <thead><tr><th scope="col">Name</th><th scope="col">Client id</th><th scope="col">Return addresses</th><th scope="col">Tokens</th><th scope="col">Recent activity</th><th scope="col">Actions</th></tr></thead>
+      <thead><tr><th scope="col">Name</th><th scope="col">Client id</th><th scope="col">Return addresses</th><th scope="col">Tokens</th><th scope="col">Recent activity</th><th scope="col">Gets</th><th scope="col">Actions</th></tr></thead>
       <tbody></tbody>
     </table>
   </div>
@@ -50,6 +50,7 @@
         <option value="first_sign_in" selected>Only the first one</option>
         <option value="every_sign_in">Every one</option>
       </select></label>
+    <label class="check"><input type="checkbox" name="share_name"> The service gets the user's name (it always gets the public id, never the email)</label>
     <button type="submit">Add</button>
     <p role="status"></p>
   </form>

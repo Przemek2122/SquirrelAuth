@@ -15,6 +15,11 @@ function send(form, onOk) {
       back.disabled = true;
       try {
         const fields = Object.fromEntries(new FormData(form));
+        // On every form of these pages: an optional field left empty is not sent, as the API takes an empty one as a
+        // wrong value, not as none
+        for (const input of form.querySelectorAll("input:not([required]):not([type=hidden])")) {
+          if (input.value === "") delete fields[input.name];
+        }
         const answer = await call(form.dataset.path, { method: "POST", body: JSON.stringify(fields) });
         if (answer.status === Number(form.dataset.ok)) await onOk(fields);
         else show(form.querySelector("[role=status]"), false, problem(answer, `Something went wrong (${answer.status}).`));

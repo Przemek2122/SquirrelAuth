@@ -29,7 +29,8 @@ async function call(path, options = {}) {
   const text = await response.text();
   let body;
   try { body = text ? JSON.parse(text) : null; } catch { body = text; }
-  return { status: response.status, body };
+  // Seconds to wait after a 429; null when the answer has none
+  return { status: response.status, body, retryAfter: response.headers.get("Retry-After") };
 }
 
 // Runs a form's request with its submit button disabled, so a double click sends it only once.

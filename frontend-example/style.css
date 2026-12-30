@@ -1,4 +1,4 @@
-/* Dark theme for the example pages. The API, Documentation and Admin pages (body.wide) are wider; the first two style the rendered Markdown. AI generated. */
+/* Dark theme for the example pages. The API, Documentation and Admin pages (body.wide) are wider, the Account page (body.medium) a little; the first two style the rendered Markdown. AI generated. */
 :root {
   color-scheme: dark;
   --bg: #0f1115;
@@ -26,6 +26,8 @@ body {
   color: var(--text);
 }
 body.wide { max-width: 60rem; }
+/* Between the two: the Account page has tabs and the Recent activity table, but also forms */
+body.medium { max-width: 44rem; }
 
 /* Links keep one colour (also once visited or while clicked) and have no underline; hover brightens them */
 a, a:visited, a:active { color: var(--accent); text-decoration: none; }
@@ -64,6 +66,9 @@ input, textarea, select {
   background: var(--panel); color: var(--text); border: 1px solid var(--field-border); border-radius: .35rem; font: inherit;
 }
 :is(input, textarea, select):focus { border-color: var(--accent); outline: none; }
+/* A box with its text beside it, not a field over the whole width */
+label.check { display: flex; gap: .5rem; align-items: center; }
+label.check input { width: auto; margin: 0; }
 /* Every button: its colour (--tint) as text and outline, a fifth of it behind, two fifths under the pointer */
 button {
   --tint: var(--accent);
@@ -172,6 +177,12 @@ nav button[aria-expanded="true"] { color: var(--bg); background: var(--code); }
 #services th { color: var(--muted); background: var(--panel); }
 #services td.id { font-family: var(--mono); font-size: .8rem; white-space: nowrap; }
 #services td.addresses { white-space: pre-line; overflow-wrap: anywhere; }
+/* The subtabs of the Account page: plain words over one line, the open one underlined */
+#subtabs { display: flex; gap: .25rem; margin: 1rem 0 1.25rem; border-bottom: 1px solid var(--field-border); }
+#subtabs button {
+  margin: 0 0 -1px; padding: .45rem .9rem; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  background: none; color: var(--muted); font-weight: 400;
+}
 #services button { margin: 0; padding: .2rem .7rem; font-size: .85rem; }
 #secret { overflow-wrap: anywhere; user-select: all; }
 
@@ -211,14 +222,28 @@ figure.table { margin: 1rem 0; padding: .75rem; background: var(--panel); }
 .diagram .edge-text { fill: var(--muted); font-size: 12px; paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
 
 /* Buttons, and links that look like them, lift a little under the pointer; the menu keeps its quiet look */
-:is(button, a.provider, #connections a):where(:not(nav *, :disabled)) {
+:is(button, a.provider, #connections a):where(:not(nav *, [role="tab"], .icon, :disabled)) {
   transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease, border-color .15s ease;
 }
-:is(button, a.provider, #connections a):where(:not(nav *, :disabled)):hover {
+:is(button, a.provider, #connections a):where(:not(nav *, [role="tab"], .icon, :disabled)):hover {
   transform: translateY(-2px); box-shadow: 0 6px 16px rgb(0 0 0 / 40%);
 }
-:is(button, a.provider, #connections a):where(:not(nav *, :disabled)):active { transform: none; box-shadow: none; }
+:is(button, a.provider, #connections a):where(:not(nav *, [role="tab"], .icon, :disabled)):active { transform: none; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) {
-  :is(button, a.provider, #connections a):where(:not(nav *, :disabled)) { transition: none; }
-  :is(button, a.provider, #connections a):where(:not(nav *, :disabled)):hover { transform: none; }
+  :is(button, a.provider, #connections a):where(:not(nav *, [role="tab"], .icon, :disabled)) { transition: none; }
+  :is(button, a.provider, #connections a):where(:not(nav *, [role="tab"], .icon, :disabled)):hover { transform: none; }
 }
+/* After the other button rules, which they override */
+/* A small icon button beside a value: the eye that shows or hides it, the pencil that goes to its change */
+button.icon {
+  display: inline-flex; margin: 0 0 0 .3rem; padding: .15rem; border: 0; border-radius: .25rem; vertical-align: middle;
+  color: var(--muted); background: none;
+}
+/* Centred on the text line beside it, which vertical-align does not do for a box taller than the letters */
+#account dd:has(> button.icon) { display: flex; align-items: center; }
+th > button.icon { margin-top: -.2rem; margin-bottom: -.2rem; vertical-align: -.2em; }
+button.icon:hover { color: var(--text); background: var(--panel-2); }
+button.icon svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentcolor; stroke-width: 2; stroke-linecap: round; }
+#subtabs button:hover { color: var(--text); background: none; }
+#subtabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+#subtabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

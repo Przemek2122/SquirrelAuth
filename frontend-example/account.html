@@ -9,24 +9,29 @@
 <link rel="icon" href="logo.png" type="image/png">
 <title>Account</title>
 </head>
-<body>
+<body class="medium">
 <nav><a class="brand" href="index.html"><img src="logo.png" alt="SquirrelAuth" width="24" height="24"></a><a href="register.html" data-signed-out hidden>Register</a><a href="index.html" data-signed-out hidden>Log in</a><a href="account.html" aria-current="page" data-signed-in hidden>Account</a><a href="admin.html" data-admin hidden>Admin</a><a href="docs.html">Documentation</a><a href="api.html">API</a></nav>
 <h1>Account</h1>
 <p class="note">Your account details.</p>
 <p id="state" role="status" aria-busy="true">Loading…</p>
+<div role="tablist" id="subtabs" aria-label="Parts of the account" hidden>
+  <button type="button" role="tab" id="tab-account" aria-controls="panel-account" aria-selected="true">Account</button>
+  <button type="button" role="tab" id="tab-sign-in" aria-controls="panel-sign-in" aria-selected="false" tabindex="-1">Sign-in</button>
+  <button type="button" role="tab" id="tab-details" aria-controls="panel-details" aria-selected="false" tabindex="-1">Details</button>
+</div>
+<section id="panel-account" role="tabpanel" aria-labelledby="tab-account">
 <dl id="account" hidden>
-  <dt>Email</dt><dd id="email"></dd>
-  <dt>Id</dt><dd id="id"></dd>
+  <dt>Name</dt><dd><span id="name"></span> <button type="button" class="icon" id="edit-name" aria-label="Change name" title="Change name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button></dd>
+  <dt>Public id</dt><dd id="public-id"></dd>
+  <dt>Email</dt><dd><span id="email"></span> <button type="button" class="icon" id="show-email" data-what="email"></button></dd>
 </dl>
-<h2 id="connections-title" hidden>Connected accounts (linked)</h2>
-<dl id="connections" hidden></dl>
-<p id="connection-state" role="status"></p>
+<p class="note" id="account-note" hidden>Others see you by your name and public id. Your email is never shown to them.</p>
 <h2 id="activity-title" hidden>Recent activity</h2>
 <p class="note" id="activity-note" hidden>Sign-ins and changes to your account in the last 90 days. Anything you did not do? Change your password.</p>
 <p id="activity-state" role="status"></p>
 <section id="activity-box" tabindex="0" aria-labelledby="activity-title" hidden>
   <table id="activity" aria-labelledby="activity-title">
-    <thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">From</th></tr></thead>
+    <thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">From <button type="button" class="icon" id="show-addresses" data-what="addresses"></button></th></tr></thead>
     <tbody></tbody>
   </table>
   <p id="activity-more" class="note"></p>
@@ -35,6 +40,20 @@
   <button type="button" class="soft-danger" data-path="/logout">Log out</button>
   <button type="button" class="soft-danger" data-path="/logout_all">Log out on all devices</button>
 </p>
+</section>
+<section id="panel-sign-in" role="tabpanel" aria-labelledby="tab-sign-in" hidden>
+<h2 id="connections-title" hidden>Connected accounts (linked)</h2>
+<dl id="connections" hidden></dl>
+<p id="connection-state" role="status"></p>
+</section>
+<section id="panel-details" role="tabpanel" aria-labelledby="tab-details" hidden>
+<form id="name-form" method="post" hidden>
+  <label>New name <input type="text" name="name" required maxlength="50" autocomplete="nickname" spellcheck="false"></label>
+  <button type="submit">Change name</button>
+  <p class="note">Letters, digits, spaces and . - ' _, up to 50. After a change, the next one has to wait a while.</p>
+  <p role="status"></p>
+</form>
+</section>
 <script src="api.js"></script>
 <script src="nav.js" data-me></script>
 <script src="account.js"></script>

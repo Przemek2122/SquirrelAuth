@@ -17,7 +17,7 @@ function serviceRow(service) {
   const refresh = REFRESH[service.refresh_token_lifetime] ?? lifetime(service.refresh_token_lifetime);
   const texts = [service.name, service.client_id, service.redirect_uris.join("\n"),
     `access ${lifetime(service.access_token_lifetime)}, ${refresh}`,
-    ACTIVITY[service.activity] ?? service.activity];
+    ACTIVITY[service.activity] ?? service.activity, service.share_name ? "Name and public id" : "Public id only"];
   for (const text of texts) {
     const cell = document.createElement("td");
     cell.textContent = text;
@@ -81,6 +81,7 @@ addForm.addEventListener("submit", event => {
         access_token_lifetime: Number(fields.get("access_minutes")) * 60,
         refresh_token_lifetime: Number(fields.get("refresh_token_lifetime")),
         activity: fields.get("activity"),
+        share_name: fields.get("share_name") === "on",
       }),
     });
     if (answer.status !== 201) {

@@ -92,12 +92,62 @@ const BROWSERS = [[/Edg\//, "Edge"], [/OPR\/|Opera/, "Opera"], [/Firefox\//, "Fi
 const SYSTEMS = [[/Windows/, "Windows"], [/Android/, "Android"], [/iPhone|iPad/, "iOS"], [/Mac OS X/, "macOS"], [/CrOS/, "ChromeOS"], [/Linux/, "Linux"]];
 
 function client(address, userAgent) {
-  if (!userAgent) return address;
+  const shown = addressesShown ? address : hiddenAddress(address);
+  if (!userAgent) return shown;
   const browser = BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1];
   const system = SYSTEMS.find(([pattern]) => pattern.test(userAgent))?.[1];
   const device = [browser, system].filter(Boolean).join(" on ") || "Another client";
-  return `${address} · ${device}`;
+  return `${shown} · ${device}`;
 }
+
+// Hidden until the user asks, so they do not show over a shoulder or in a screenshot: only the first part stays,
+// e.g. 127.•••.•••.••• or 2001:•••:•••:…
+let addressesShown = false;
+
+function hiddenAddress(address) {
+  return address.includes(":") ? `${address.split(":")[0]}:•••:•••:…` : `${address.split(".")[0]}.•••.•••.•••`;
+}
+
+// An eye button: the crossed-out eye while the value is hidden, the open eye while it shows
+const EYE = '<path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/>';
+const EYE_CROSSED = `${EYE}<path d="M3 3l18 18"/>`;
+
+function eyeButton(button, onToggle) {
+  let shown = false;
+  const draw = () => {
+    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${shown ? EYE : EYE_CROSSED}</svg>`;
+    button.setAttribute("aria-pressed", String(shown));
+    button.setAttribute("aria-label", `${shown ? "Hide" : "Show"} ${button.dataset.what}`);
+    button.title = button.getAttribute("aria-label");
+  };
+  button.addEventListener("click", () => {
+    shown = !shown;
+    draw();
+    onToggle(shown);
+  });
+  draw();
+}
+
+eyeButton(document.getElementById("show-addresses"), shown => {
+  addressesShown = shown;
+  for (const cell of activity.querySelectorAll("td[data-address]")) {
+    cell.textContent = client(cell.dataset.address, cell.dataset.userAgent);
+  }
+});
+
+// The same for the email: only its first letters stay, e.g. u•••@e•••.com
+let email = "";
+
+function hiddenEmail(address) {
+  const [local, domain] = [address.slice(0, address.lastIndexOf("@")), address.slice(address.lastIndexOf("@") + 1)];
+  const end = domain.lastIndexOf(".") > 0 ? domain.slice(domain.lastIndexOf(".")) : "";
+  return `${local[0]}•••@${domain[0]}•••${end}`;
+}
+
+const emailShown = document.getElementById("email");
+eyeButton(document.getElementById("show-email"), shown => {
+  emailShown.textContent = shown ? email : hiddenEmail(email);
+});
 
 const activity = document.getElementById("activity");
 const activityBox = document.getElementById("activity-box");
@@ -116,7 +166,11 @@ function activityRow({ event, provider, client: address, user_agent: userAgent, 
     cell.textContent = text;
     row.append(cell);
   }
-  if (userAgent) row.lastChild.title = userAgent;
+  row.lastChild.dataset.address = address;
+  if (userAgent) {
+    row.lastChild.dataset.userAgent = userAgent;
+    row.lastChild.title = userAgent;
+  }
   return row;
 }
 
@@ -161,8 +215,71 @@ async function loadActivity(more = false) {
   if (activityNext) moreObserver.observe(activityMore);
 }
 
+// The subtabs: Account, Details and Sign-in. The address keeps the open one (#details, #sign-in), so a reload or a
+// link opens it again
+const subtabs = document.getElementById("subtabs");
+const tabs = [...subtabs.querySelectorAll("[role=tab]")];
+
+function openTab(tab, focus) {
+  for (const other of tabs) {
+    const open = other === tab;
+    other.setAttribute("aria-selected", String(open));
+    other.tabIndex = open ? 0 : -1;
+    document.getElementById(other.getAttribute("aria-controls")).hidden = !open;
+  }
+  if (focus) tab.focus();
+  history.replaceState(null, "", tab.id === "tab-account" ? location.pathname + location.search : `#${tab.id.slice(4)}`);
+}
+
+for (const tab of tabs) {
+  tab.addEventListener("click", () => openTab(tab, false));
+  // Arrow keys move between the tabs, as in other tab lists
+  tab.addEventListener("keydown", event => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    openTab(tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length], true);
+  });
+}
+const linkedTab = tabs.find(tab => location.hash === `#${tab.id.slice(4)}` && tab.id !== "tab-account");
+if (linkedTab) openTab(linkedTab, false);
+
+// The pencil beside the name: to the Details tab, into the field of the new name
+document.getElementById("edit-name").addEventListener("click", () => {
+  openTab(document.getElementById("tab-details"), false);
+  nameInput.focus();
+});
+
+const nameForm = document.getElementById("name-form");
+// Not nameForm.name: that is the name of the form itself
+const nameInput = nameForm.elements.namedItem("name");
+nameForm.addEventListener("submit", event => {
+  event.preventDefault();
+  once(nameForm, async () => {
+    const status = nameForm.querySelector("[role=status]");
+    const answer = await call("/me/name", { method: "POST", body: JSON.stringify({ name: nameInput.value }) });
+    if (answer.status === 204) {
+      // The server stores the name with its spaces cleaned up: shown as it now is
+      const me = await call("/me");
+      if (me.status === 200) document.getElementById("name").textContent = me.body.name;
+      nameForm.reset();
+      show(status, true, "Name changed.");
+    } else if (answer.status === 429 && answer.body?.detail) {
+      // The whole wait the server is set to, not the time left
+      const minutes = Math.round(Number(answer.retryAfter) / 60);
+      const wait = minutes === 60 ? "an hour" : minutes % 60 === 0 ? `${minutes / 60} hours` : `${minutes} minutes`;
+      show(status, false, `You can change your name once in ${wait}. Try again later.`);
+    } else if (answer.status === 400) {
+      show(status, false, "This name is not allowed: use letters, digits, spaces and . - ' _, up to 50.");
+    } else {
+      show(status, false, problem(answer, `Something went wrong (${answer.status}).`));
+    }
+  });
+});
+
 // The API sends the browser back here with ?oidc=failed when an account could not be connected
 if (new URLSearchParams(location.search).get("oidc") === "failed") {
+  openTab(document.getElementById("tab-sign-in"), false);
   show(connectionState, false, "Could not connect that account. It may be connected to another user already.");
 }
 
@@ -170,9 +287,14 @@ call("/me").then(answer => {
   showNav(answer);
   state.removeAttribute("aria-busy");
   if (answer.status === 200) {
-    document.getElementById("email").textContent = answer.body.email;
-    document.getElementById("id").textContent = answer.body.id;
+    document.getElementById("name").textContent = answer.body.name;
+    document.getElementById("public-id").textContent = answer.body.public_id;
+    email = answer.body.email;
+    emailShown.textContent = hiddenEmail(email);
     document.getElementById("account").hidden = false;
+    document.getElementById("account-note").hidden = false;
+    nameForm.hidden = false;
+    subtabs.hidden = false;
     actions.hidden = false;
     loadConnections();
     loadActivity();
